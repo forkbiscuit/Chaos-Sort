@@ -12,7 +12,7 @@ Serve the repository using `python3 -m http.server 8000` and visit `http://local
 2. Select Import cards and choose a new bag or an existing location. The preview excludes proxies and list rows by default, checks capacity, and warns about repeat files.
 3. Label the physical bag with its app name and confirm the import. Never import the full historical collection as a single bag.
 4. Search your collection or paste a decklist to find storage locations. Deck locations separately track genuine cards in assembled decks.
-5. Use Voice / search entry to speak or type a card name, match it in Scryfall, confirm the printing, finish and quantity, then repeat. Speech recognition depends on browser support and may use a browser speech service; typed entry is always available. Chrome/Edge on HTTPS or localhost are recommended. Scryfall requests need an internet connection.
+5. Use Voice / search entry to read card names one at a time, pausing between names, or paste one name per line. Matching artwork appears as cards are recognised. Review the batch, correct any unmatched names and verify each printing, finish, condition and quantity. Confirm and add only after comparing against the physical cards. Speech recognition depends on browser support and may use a browser speech service; typed entry is always available. Chrome/Edge on HTTPS or localhost are recommended. Scryfall requests need an internet connection.
 
 ## Private cross-device sync (optional)
 
