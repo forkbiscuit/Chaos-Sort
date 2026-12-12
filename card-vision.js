@@ -45,8 +45,10 @@ const CardVision = (() => {
     const fullContext = full.getContext('2d');
     card.width = 700;
     card.height = 980;
+    let cardPresent = false;
 
     function capture(video) {
+      cardPresent = false;
       const scale = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight));
       frame.width = Math.round(video.videoWidth * scale);
       frame.height = Math.round(video.videoHeight * scale);
@@ -71,6 +73,14 @@ const CardVision = (() => {
             const contour = contours.get(index), polygon = new cv.Mat();
             try {
               const area = cv.contourArea(contour);
+              const bounds = cv.boundingRect(contour);
+              const touchesSide = bounds.x <= 2 || bounds.x + bounds.width >= frame.width - 2;
+              const touchesTopOrBottom = bounds.y <= 2 || bounds.y + bounds.height >= frame.height - 2;
+              const clippedSide = touchesSide && bounds.height > frame.height * .18 && bounds.height < frame.height * .98 && bounds.width > frame.width * .015 && bounds.width < frame.width * .75;
+              const clippedTop = touchesTopOrBottom && bounds.width > frame.width * .18 && bounds.width < frame.width * .98 && bounds.height > frame.height * .015 && bounds.height < frame.height * .75;
+              const ratio = bounds.width / bounds.height;
+              const darkCardShape = method === 'dark-border' && area > frame.width * frame.height * .025 && area < frame.width * frame.height * .8 && ratio > .25 && ratio < 1.7;
+              if (clippedSide || clippedTop || darkCardShape) cardPresent = true;
               if (area < frame.width * frame.height * .025) continue;
               cv.approxPolyDP(contour, polygon, cv.arcLength(contour, true) * .035, true);
               if (polygon.rows !== 4 || !cv.isContourConvex(polygon)) continue;
@@ -81,8 +91,8 @@ const CardVision = (() => {
               const length = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
               const width = (length(ordered[0], ordered[1]) + length(ordered[3], ordered[2])) / 2;
               const height = (length(ordered[0], ordered[3]) + length(ordered[1], ordered[2])) / 2;
-              const ratio = width / height;
-              if (ratio < .52 || ratio > .83) continue;
+              const cardRatio = width / height;
+              if (cardRatio < .52 || cardRatio > .83) continue;
               if (points.some(point => point.x < 3 || point.y < 3 || point.x > frame.width - 4 || point.y > frame.height - 4)) continue;
               if (!best || area > best.area) best = { points: ordered, area };
             } finally {
@@ -92,6 +102,7 @@ const CardVision = (() => {
           }
         }
         if (!best) return null;
+        cardPresent = true;
         const from = cv.matFromArray(4, 1, cv.CV_32FC2, best.points.flatMap(point => [point.x / scale, point.y / scale]));
         const to = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, 699, 0, 699, 979, 0, 979]);
         const transform = cv.getPerspectiveTransform(from, to);
@@ -112,7 +123,7 @@ const CardVision = (() => {
       }
     }
 
-    return { capture };
+    return { capture, get cardPresent() { return cardPresent; } };
   }
 
   async function matchesArtwork(captured, card) {

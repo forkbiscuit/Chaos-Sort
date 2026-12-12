@@ -16,7 +16,7 @@ Serve the repository using `python3 -m http.server 8000` and visit `http://local
 
 ## Camera scanning
 
-On a phone, open **Scan with camera**, choose a bag, select the foil/nonfoil toggle and tap **Start camera**. Keep the view clear while recognition loads, then present an upright card with all four corners visible. The scanner detects its edges and straightens the image. After two readings agree, the card is added automatically and an **Added** message, sound and supported vibration confirm the save. Clear the entire camera view before presenting another copy, including duplicates.
+On a phone, open **Scan with camera**, choose a bag, select the foil/nonfoil toggle and tap **Start camera**. Point at an upright card with all four corners visible, including while recognition loads. The scanner detects its edges and straightens the image. After two readings agree, the card is added automatically and an **Added** message, sound and supported vibration confirm the save. Remove the card completely from view before presenting another copy, including duplicates.
 
 Recognition runs in the browser and checks the printed set and collector number with Scryfall, using the name or artwork to verify the result. An unclear printing stays on screen for another reading and offers **Choose printing**. Foil and condition are selected by hand. Camera sessions stop when a bag reaches 30 cards. Bags created under the old limit can still be opened and exported.
 

@@ -47,3 +47,30 @@ test('a card at the edge of the image prevents re-arming', () => {
   assert.ok(scanner.frameIsEmpty(background.map(value => value + 15), background, 32, 48));
   assert.ok(!scanner.frameIsEmpty(partialCard, background, 32, 48));
 });
+
+test('the first card scans without an empty-camera calibration', () => {
+  const gate = scanner.createScanGate(32, 48);
+  const background = new Uint8Array(32 * 48 * 3).fill(80);
+  const card = background.map((value, i) => i % 5 === 0 ? 220 : value);
+  assert.ok(gate.observe(true, card, true));
+  gate.lock();
+  for (let i = 0; i < 5; i++) assert.equal(gate.observe(true, card, true), false);
+  for (let i = 0; i < 5; i++) assert.equal(gate.observe(false, card, true), false);
+  assert.equal(gate.observe(false, background, false), false);
+  assert.equal(gate.observe(false, background, false), false);
+  assert.equal(gate.observe(false, background, false), false);
+  assert.ok(gate.observe(false, background, false));
+  assert.ok(gate.observe(true, card, true));
+});
+
+test('the learned background protects against a missed partial-card detection', () => {
+  const gate = scanner.createScanGate(32, 48);
+  const background = new Uint8Array(32 * 48 * 3).fill(80);
+  for (let i = 0; i < 4; i++) gate.observe(false, background, false);
+  gate.lock();
+  const partial = background.slice();
+  for (let row = 10; row < 35; row++) partial.fill(220, (row * 32 + 28) * 3, (row * 32 + 32) * 3);
+  for (let i = 0; i < 5; i++) assert.equal(gate.observe(false, partial, false), false);
+  for (let i = 0; i < 4; i++) gate.observe(false, background, false);
+  assert.equal(gate.locked, false);
+});

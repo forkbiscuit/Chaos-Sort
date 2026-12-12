@@ -105,7 +105,39 @@ const CameraScan = (() => {
     return canvas;
   }
 
-  return { readFooter, readPrinting, matchesTitle, choosePrinting, frameIsEmpty, prepareText };
+  function createScanGate(width, height) {
+    let locked = false, background = null, previous = null, clearFrames = 0;
+    const same = (a, b) => frameIsEmpty(a, b, width, height);
+
+    function observe(cardDetected, frame, partiallyVisible = false) {
+      if (!locked) {
+        // Learn the background opportunistically. A first card can be read
+        // immediately, even when it is already there as the camera opens.
+        if (!cardDetected && !partiallyVisible && previous && same(frame, previous)) {
+          if (++clearFrames >= 3) background = frame;
+        } else clearFrames = 0;
+        previous = frame;
+        return true;
+      }
+      const empty = !cardDetected && (background ? same(frame, background) : !partiallyVisible);
+      const stable = !previous || same(frame, previous);
+      previous = frame;
+      if (!empty || !stable) { clearFrames = 0; return false; }
+      if (++clearFrames < 3) return false;
+      locked = false;
+      background = frame;
+      clearFrames = 0;
+      return true;
+    }
+
+    return {
+      observe,
+      lock() { locked = true; clearFrames = 0; previous = null; },
+      get locked() { return locked; }
+    };
+  }
+
+  return { readFooter, readPrinting, matchesTitle, choosePrinting, frameIsEmpty, prepareText, createScanGate };
 })();
 
 if (typeof module !== 'undefined') module.exports = CameraScan;
@@ -123,7 +155,7 @@ function scanCamera() {
       <fieldset class="scan-finish"><legend>Finish</legend><div class="finish-toggle">${[['nonfoil','Nonfoil'],['foil','Foil'],['etched','Etched']].map(([value,label]) => `<label><input type="radio" name="scan-finish" value="${value}" ${value === 'nonfoil' ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div></fieldset>
       <label>Condition<select id="scan-condition">${['near_mint','lightly_played','moderately_played','heavily_played','damaged'].map(value => `<option value="${value}">${value.replaceAll('_',' ')}</option>`).join('')}</select></label>
     </div>
-    <p id="scan-status" role="status">Start the camera with a clear view, then hold a card upright. Cards are added automatically.</p>
+    <p id="scan-status" role="status">Point the camera at an upright card. Cards are added automatically.</p>
     <div class="toolbar"><button id="scan-start" class="primary">Start camera</button><button id="scan-stop" hidden>Stop camera</button><button id="scan-undo" disabled>Undo last scan</button></div>
     <div id="scan-last" class="scan-last" aria-live="polite"></div>
     <div id="scan-unresolved" hidden><p id="scan-unresolved-name"></p><button id="scan-choose">Choose printing</button><div id="scan-printings" hidden><label for="scan-printing">Printing</label><select id="scan-printing"></select><button id="scan-add-printing" class="primary">Add this printing</button></div></div>
@@ -141,7 +173,7 @@ function scanCamera() {
   textImage.width = 1100; textImage.height = 520;
   const history = [], cache = new Map();
   let stream, worker, vision, timer, noticeTimer, audio, wakeLock;
-  let generation = 0, baseline = null, previousFrame = null, clearFrames = 0, locked = false;
+  let generation = 0, gate = CameraScan.createScanGate(sample.width, sample.height);
   let evidence = '', unresolved = null, scanning = false;
   let manualPrintings = [];
   const finish = () => $('input[name="scan-finish"]:checked').value;
@@ -164,9 +196,7 @@ function scanCamera() {
     start.disabled = false;
     stop.hidden = true;
     bag.disabled = false;
-    baseline = previousFrame = null;
-    clearFrames = 0;
-    locked = false;
+    gate = CameraScan.createScanGate(sample.width, sample.height);
     evidence = '';
     unresolved = null;
     manualPrintings = [];
@@ -178,10 +208,6 @@ function scanCamera() {
     sampler.drawImage(video, 0, 0, sample.width, sample.height);
     const pixels = sampler.getImageData(0, 0, sample.width, sample.height).data;
     return pixels.filter((_, i) => i % 4 !== 3);
-  }
-
-  function sameBackground(a, b) {
-    return CameraScan.frameIsEmpty(a, b, sample.width, sample.height);
   }
 
   async function getCard(url) {
@@ -267,7 +293,7 @@ function scanCamera() {
   }
 
   function save(card) {
-    if (locked) return;
+    if (gate.locked) return;
     const selectedFinish = finish();
     if (!card.finishes.includes(selectedFinish)) {
       status.textContent = `${card.name} is available in ${card.finishes.join(' or ')}. Change the finish toggle to continue.`;
@@ -297,9 +323,8 @@ function scanCamera() {
     bag.options[0].textContent = 'New bag · ' + locationName();
     const image = card.image_uris?.small || card.card_faces?.[0]?.image_uris?.small;
     history.push({card:cardEntry,location,image:image?.startsWith('https://cards.scryfall.io/') ? image : ''});
-    locked = true;
+    gate.lock();
     evidence = '';
-    clearFrames = 0;
     $('#scan-unresolved').hidden = true;
     unresolved = null;
     manualPrintings = [];
@@ -316,39 +341,16 @@ function scanCamera() {
     try {
       const cardImage = vision.capture(video);
       const frame = fingerprint();
-      if (!baseline) {
-        if (cardImage) {
-          clearFrames = 0;
-          status.textContent = 'Clear the camera view briefly to start scanning.';
-        } else if (previousFrame && sameBackground(frame, previousFrame)) {
-          if (++clearFrames >= 3) {
-            baseline = frame;
-            clearFrames = 0;
-            status.textContent = 'Ready. Hold a card upright in view.';
-          }
-        } else clearFrames = 0;
-        previousFrame = frame;
-        return;
-      }
-      if (locked) {
-        if (!cardImage && sameBackground(frame, baseline)) {
-          if (++clearFrames >= 3) {
-            locked = false;
-            evidence = '';
-            baseline = frame;
-            status.textContent = 'Ready for the next card.';
-          }
-        } else clearFrames = 0;
-        return;
-      }
+      const wasLocked = gate.locked;
+      if (!gate.observe(!!cardImage, frame, vision.cardPresent)) return;
+      if (wasLocked) evidence = '';
       if (!cardImage) {
         evidence = '';
         unresolved = null;
         manualPrintings = [];
         $('#scan-printings').hidden = true;
         $('#scan-unresolved').hidden = true;
-        if (sameBackground(frame, baseline)) baseline = frame;
-        status.textContent = 'Show the whole card upright, including all four corners.';
+        status.textContent = wasLocked ? 'Ready for the next card.' : 'Show the whole card upright, including all four corners.';
         return;
       }
       if (manualPrintings.length) return;
@@ -415,7 +417,7 @@ function scanCamera() {
       await worker.setParameters({tessedit_pageseg_mode:'11'});
       vision = CardVision.create(cv);
       scanning = true;
-      status.textContent = 'Clear the camera view briefly to start scanning.';
+      status.textContent = 'Ready. Hold a card upright in view.';
       navigator.wakeLock?.request('screen').then(lock => {
         if (token === generation) wakeLock = lock;
         else lock.release().catch(() => {});
@@ -451,7 +453,7 @@ function scanCamera() {
   };
   $('#scan-add-printing').onclick = () => {
     const card = manualPrintings[Number($('#scan-printing').value)];
-    if (card && scanning && !locked) save(card);
+    if (card && scanning && !gate.locked) save(card);
   };
   dialog.addEventListener('close', () => {
     halt();
