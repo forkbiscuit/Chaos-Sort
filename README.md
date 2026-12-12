@@ -8,11 +8,17 @@ Serve the repository using `python3 -m http.server 8000` and visit `http://local
 
 ## Sorting workflow
 
-1. Scan up to 50 physical cards into a fresh ManaBox binder and export its CSV.
+1. Scan up to 30 physical cards into a fresh ManaBox binder and export its CSV.
 2. Select Import cards and choose a new bag or an existing location. The preview excludes proxies and list rows by default, checks capacity, and warns about repeat files.
 3. Label the physical bag with its app name and confirm the import. Never import the full historical collection as a single bag.
 4. Search your collection or paste a decklist to find storage locations. Deck locations separately track genuine cards in assembled decks.
 5. Use Voice / search entry to read card names one at a time, pausing between names, or paste one name per line. Matching artwork appears as cards are recognised. Review the batch, correct any unmatched names and verify each printing, finish, condition and quantity. Confirm and add only after comparing against the physical cards. Speech recognition depends on browser support and may use a browser speech service; typed entry is always available. Chrome/Edge on HTTPS or localhost are recommended. Scryfall requests need an internet connection.
+
+## Camera scanning
+
+On a phone, open **Scan with camera**, choose a bag, and point the rear camera at a clear, plain background. Confirm the empty view and hold the phone steady. Align each upright card with the frame. A match is saved automatically after two frames agree on its name and printing. Clear the entire camera view before presenting another copy, including duplicates.
+
+Recognition runs in the browser and checks the printed set and collector number with Scryfall. Foil and condition are selected by hand. Cards with unreadable or missing footer information can be added with Voice / search entry. Camera sessions stop when a bag reaches 30 cards. Bags created under the old limit can still be opened and exported.
 
 ## Private cross-device sync (optional)
 
