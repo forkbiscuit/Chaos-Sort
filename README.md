@@ -16,9 +16,9 @@ Serve the repository using `python3 -m http.server 8000` and visit `http://local
 
 ## Camera scanning
 
-On a phone, open **Scan with camera**, choose a bag, and point the rear camera at a clear, plain background. Confirm the empty view and hold the phone steady. Align each upright card with the frame. A match is saved automatically after two frames agree on its name and printing. Clear the entire camera view before presenting another copy, including duplicates.
+On a phone, open **Scan with camera**, choose a bag, select the foil/nonfoil toggle and tap **Start camera**. Keep the view clear while recognition loads, then present an upright card with all four corners visible. The scanner detects its edges and straightens the image. After two readings agree, the card is added automatically and an **Added** message, sound and supported vibration confirm the save. Clear the entire camera view before presenting another copy, including duplicates.
 
-Recognition runs in the browser and checks the printed set and collector number with Scryfall. Foil and condition are selected by hand. Cards with unreadable or missing footer information can be added with Voice / search entry. Camera sessions stop when a bag reaches 30 cards. Bags created under the old limit can still be opened and exported.
+Recognition runs in the browser and checks the printed set and collector number with Scryfall, using the name or artwork to verify the result. An unclear printing stays on screen for another reading and offers **Choose printing**. Foil and condition are selected by hand. Camera sessions stop when a bag reaches 30 cards. Bags created under the old limit can still be opened and exported.
 
 ## Private cross-device sync (optional)
 
@@ -33,4 +33,4 @@ Sync is manual in this draft, not real-time; an expired session requires signing
 
 ## Tests
 
-Run `node --test core.test.js`. The app starts empty; no personal CSV is committed.
+Run `node --test core.test.js camera.test.js`. The app starts empty; no personal CSV is committed.

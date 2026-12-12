@@ -1,150 +1,257 @@
 const CameraScan = (() => {
   const normalise = value => value.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const collector = value => value.toLowerCase().replace(/^0+(?=\d)/, '');
 
-  function readPrinting(text) {
-    // Modern footer: a rarity letter, collector number, and set/language codes.
-    const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
-    for (let index = lines.length - 1; index > 0; index--) {
-      const footer = lines[index].match(/^([a-z0-9]{3,6})\s*[•·★*+.:|-]?\s+(EN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT)\b/i);
-      if (!footer) continue;
-      const [, set, language] = footer;
-      for (let previous = index - 1; previous >= Math.max(0, index - 3); previous--) {
-        const line = lines[previous];
-        const number = line.match(/^[CMRULPS]\s*([0-9]{3,5}[a-z]?)\b/i)
-          || line.match(/^(\d{2,5}[a-z]?)\s*\/\s*\d{2,5}\b/i);
-        if (number) return [set.toLowerCase(), number[1].replace(/^0+(?=\d)/, '').toLowerCase(), language.toLowerCase()];
+  function readFooter(text) {
+    const lines = text.toUpperCase().split('\n').map(line => line.trim()).filter(Boolean);
+    const readings = [];
+    let set = '', language = '', codeLine = -1;
+    for (let i = 0; i < lines.length; i++) {
+      const code = lines[i].match(/\b([A-Z0-9]{3,6})\s*[•·★*+.:|—-]?\s*(EN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT)\b/);
+      const split = lines[i].match(/^([A-Z0-9]{3,6})\s*[•·★*+.:|—-]?$/);
+      const next = lines[i + 1]?.match(/^(EN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT)\b/);
+      if (code) { set = code[1].toLowerCase(); language = code[2].toLowerCase(); codeLine = i; }
+      else if (split && next) { set = split[1].toLowerCase(); language = next[1].toLowerCase(); codeLine = i; }
+      const number = lines[i].match(/^(?:[CMRULPST]\s*)?([0-9OIL|]{2,5}[A-Z]?)\s*(?:\/\s*\d{2,5})?\b/);
+      if (number && /\d/.test(number[1])) {
+        const digits = number[1].replace(/O/g, '0').replace(/[IL|]/g, '1');
+        if (!/^(19|20)\d{2}$/.test(digits)) readings.push({number:collector(digits),line:i});
       }
     }
-    return null;
+    const nearby = codeLine < 0 ? readings : readings.filter(reading => reading.line <= codeLine && codeLine - reading.line <= 4);
+    return { set, language, numbers: [...new Set(nearby.map(reading => reading.number))] };
+  }
+
+  function readPrinting(text) {
+    const footer = readFooter(text);
+    return footer.set && footer.numbers.length === 1 ? [footer.set, footer.numbers[0], footer.language || 'en'] : null;
+  }
+
+  function editDistance(a, b) {
+    const costs = Array.from({length:b.length + 1}, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      let previous = costs[0];
+      costs[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const old = costs[j];
+        costs[j] = Math.min(costs[j] + 1, costs[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
+        previous = old;
+      }
+    }
+    return costs[b.length];
   }
 
   function matchesTitle(text, card) {
-    const lines = text.split('\n').map(normalise).filter(Boolean);
-    const names = [card.printed_name, card.name, ...((card.card_faces || []).flatMap(face => [face.printed_name, face.name]))];
+    const lines = text.split('\n').map(normalise).filter(line => line.length >= 3);
+    const names = [card.printed_name, card.name, ...(card.card_faces || []).flatMap(face => [face.printed_name, face.name])];
     return names.filter(Boolean).some(name => {
       const title = normalise(name);
-      return lines.some(line => line === title || (line.startsWith(title) && line.length - title.length <= 4));
+      return lines.some(line => {
+        if (line.startsWith(title) && line.length - title.length <= 5) return true;
+        return title.length >= 7 && editDistance(line, title) <= Math.floor(title.length * .2);
+      });
     });
   }
 
-  function distance(a, b) {
-    return a.reduce((sum, value, i) => sum + Math.abs(value - b[i]), 0) / a.length;
+  function choosePrinting(text, printings) {
+    const footer = readFooter(text);
+    let candidates = printings.filter(card => !card.digital && card.games?.includes('paper'));
+    if (footer.language) candidates = candidates.filter(card => card.lang === footer.language);
+    if (footer.set) candidates = candidates.filter(card => card.set === footer.set);
+    if (footer.numbers.length) {
+      const exact = candidates.filter(card => footer.numbers.includes(collector(card.collector_number)));
+      if (exact.length) candidates = exact;
+      else if (footer.set) {
+        // OCR can lose a narrow final digit. The caller also verifies the artwork.
+        candidates = candidates.filter(card => footer.numbers.some(number => number.length >= 2 && collector(card.collector_number).length === number.length + 1 && collector(card.collector_number).startsWith(number)));
+      } else candidates = [];
+    }
+    if (!footer.set && !footer.numbers.length && printings.length > 1) return null;
+    return candidates.length === 1 ? candidates[0] : null;
   }
 
   function frameIsEmpty(current, baseline, width, height) {
-    // Check every region so moving a card from the guide to the edge won't re-arm.
+    // Compensate for exposure changes, then check every part of the view.
+    const shifts = [0, 0, 0];
+    for (let i = 0; i < current.length; i++) shifts[i % 3] += current[i] - baseline[i];
+    for (let channel = 0; channel < 3; channel++) shifts[channel] /= current.length / 3;
     for (let y = 0; y < height; y += 4) {
       for (let x = 0; x < width; x += 4) {
-        let change = 0;
-        for (let row = y; row < y + 4; row++) {
-          for (let i = (row * width + x) * 3; i < (row * width + x + 4) * 3; i++) {
-            change += Math.abs(current[i] - baseline[i]);
+        let difference = 0;
+        for (let row = y; row < Math.min(y + 4, height); row++) {
+          for (let col = x; col < Math.min(x + 4, width); col++) {
+            for (let channel = 0; channel < 3; channel++) {
+              const i = (row * width + col) * 3 + channel;
+              difference += Math.abs(current[i] - baseline[i] - shifts[channel]);
+            }
           }
         }
-        if (change / 48 >= 18) return false;
+        if (difference / 48 >= 20) return false;
       }
     }
     return true;
   }
 
-  let loading;
-  function loadOCR() {
-    if (!loading) loading = new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
-      script.onload = () => window.Tesseract ? resolve(window.Tesseract) : reject(Error('Scanner failed to load.'));
-      script.onerror = () => reject(Error('Could not download the scanner. Check your connection.'));
-      document.head.append(script);
-    }).catch(error => { loading = null; throw error; });
-    return loading;
-  }
-
-  return {readPrinting, matchesTitle, distance, frameIsEmpty, loadOCR};
+  return { readFooter, readPrinting, matchesTitle, choosePrinting, frameIsEmpty };
 })();
 
 if (typeof module !== 'undefined') module.exports = CameraScan;
 
 function scanCamera() {
-  const locations = data.locations.filter(l => l.kind === 'bag' && count(l) < BAG_SIZE);
+  const locations = data.locations.filter(location => location.kind === 'bag' && count(location) < BAG_SIZE);
   modal('Scan cards', `
-    <label for="scan-bag">Bag</label>
-    <select id="scan-bag"><option value="new">New bag · ${esc(locationName())}</option>${locations.map(l => `<option value="${esc(l.id)}" ${l.id === active ? 'selected' : ''}>${esc(l.name)} · ${count(l)}/${BAG_SIZE}</option>`).join('')}</select>
-    <div class="scan-settings">
-      <label>Finish<select id="scan-finish"><option value="nonfoil">Nonfoil</option><option value="foil">Foil</option><option value="etched">Etched</option></select></label>
-      <label>Condition<select id="scan-condition">${['near_mint','lightly_played','moderately_played','heavily_played','damaged'].map(condition => `<option value="${condition}">${condition.replaceAll('_',' ')}</option>`).join('')}</select></label>
+    <div class="scan-bag-row"><label for="scan-bag">Bag</label><span id="scan-count" class="muted">0 / ${BAG_SIZE}</span></div>
+    <select id="scan-bag"><option value="new">New bag · ${esc(locationName())}</option>${locations.map(location => `<option value="${esc(location.id)}" ${location.id === active ? 'selected' : ''}>${esc(location.name)} · ${count(location)}/${BAG_SIZE}</option>`).join('')}</select>
+    <div id="scan-preview" class="scan-preview" hidden>
+      <video playsinline muted autoplay></video><div class="scan-guide" aria-hidden="true"></div>
+      <div id="scan-notice" class="scan-notice" role="status" hidden></div>
     </div>
-    <div id="scan-preview" class="scan-preview" hidden><video playsinline muted autoplay></video><div class="scan-guide" aria-hidden="true"></div></div>
-    <p id="scan-status" role="status">Use a flat, plain background and keep your phone steady. Start with the guide empty.</p>
-    <div class="toolbar"><button id="scan-start" class="primary">Start camera</button><button id="scan-ready" class="primary" hidden>Guide is empty</button><button id="scan-stop" hidden>Stop camera</button><button id="scan-undo" disabled>Undo last scan</button></div>
+    <div class="scan-settings">
+      <fieldset class="scan-finish"><legend>Finish</legend><div class="finish-toggle">${[['nonfoil','Nonfoil'],['foil','Foil'],['etched','Etched']].map(([value,label]) => `<label><input type="radio" name="scan-finish" value="${value}" ${value === 'nonfoil' ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div></fieldset>
+      <label>Condition<select id="scan-condition">${['near_mint','lightly_played','moderately_played','heavily_played','damaged'].map(value => `<option value="${value}">${value.replaceAll('_',' ')}</option>`).join('')}</select></label>
+    </div>
+    <p id="scan-status" role="status">Start the camera with a clear view, then hold a card upright. Cards are added automatically.</p>
+    <div class="toolbar"><button id="scan-start" class="primary">Start camera</button><button id="scan-stop" hidden>Stop camera</button><button id="scan-undo" disabled>Undo last scan</button></div>
     <div id="scan-last" class="scan-last" aria-live="polite"></div>
-    <details><summary>How scanning works</summary><p>Align the entire upright card with the guide, and hold it steady. After a scan, remove it completely before presenting the next card, even for duplicates. The scanner checks the printed name and footer. If it can't read both, use Voice / search entry to choose the printing manually. Set foil and condition yourself.</p></details>
+    <div id="scan-unresolved" hidden><p id="scan-unresolved-name"></p><button id="scan-choose">Choose printing</button><div id="scan-printings" hidden><label for="scan-printing">Printing</label><select id="scan-printing"></select><button id="scan-add-printing" class="primary">Add this printing</button></div></div>
   `);
+
   const dialog = $('#modal');
   dialog.classList.add('scan-dialog');
-  const video = $('#scan-preview video'), guide = $('.scan-guide'), bag = $('#scan-bag');
-  const start = $('#scan-start'), ready = $('#scan-ready'), stop = $('#scan-stop'), undo = $('#scan-undo');
-  const finish = $('#scan-finish'), condition = $('#scan-condition'), status = $('#scan-status');
-  const canvas = document.createElement('canvas'), sample = document.createElement('canvas');
-  const ctx = canvas.getContext('2d'), sampler = sample.getContext('2d', {willReadFrequently:true});
-  sample.width = 24; sample.height = 32;
+  const video = $('#scan-preview video'), bag = $('#scan-bag'), status = $('#scan-status');
+  const start = $('#scan-start'), stop = $('#scan-stop'), undo = $('#scan-undo');
+  const notice = $('#scan-notice'), condition = $('#scan-condition');
+  const sample = document.createElement('canvas');
+  sample.width = 32; sample.height = 48;
+  const sampler = sample.getContext('2d', {willReadFrequently:true});
+  const textImage = document.createElement('canvas');
+  textImage.width = 1100; textImage.height = 520;
+  const textContext = textImage.getContext('2d');
   const history = [], cache = new Map();
-  let stream, worker, timer, wakeLock, generation = 0, baseline, guideBaseline, locked, emptyFrames, evidence, busy = false;
+  let stream, worker, vision, timer, noticeTimer, audio, wakeLock;
+  let generation = 0, baseline = null, previousFrame = null, clearFrames = 0, locked = false;
+  let evidence = '', unresolved = null, scanning = false;
+  let manualPrintings = [];
+  const finish = () => $('input[name="scan-finish"]:checked').value;
+
+  function updateCount() {
+    const location = byId(bag.value);
+    $('#scan-count').textContent = `${location ? count(location) : 0} / ${BAG_SIZE}`;
+  }
 
   function halt() {
     generation++;
+    scanning = false;
     clearTimeout(timer);
     stream?.getTracks().forEach(track => track.stop());
     worker?.terminate().catch(() => {});
     wakeLock?.release().catch(() => {});
     stream = worker = wakeLock = null;
     video.srcObject = null;
-    baseline = evidence = null;
-    locked = busy = false;
-    $('#scan-preview').hidden = stop.hidden = ready.hidden = true;
     start.hidden = false;
     start.disabled = false;
+    stop.hidden = true;
     bag.disabled = false;
+    baseline = previousFrame = null;
+    clearFrames = 0;
+    locked = false;
+    evidence = '';
+    unresolved = null;
+    manualPrintings = [];
+    $('#scan-unresolved').hidden = true;
+    $('#scan-printings').hidden = true;
   }
 
-  function crop() {
-    const frame = video.getBoundingClientRect(), box = guide.getBoundingClientRect();
-    const scale = Math.max(frame.width / video.videoWidth, frame.height / video.videoHeight);
-    return [
-      (box.left - frame.left + (video.videoWidth * scale - frame.width) / 2) / scale,
-      (box.top - frame.top + (video.videoHeight * scale - frame.height) / 2) / scale,
-      box.width / scale, box.height / scale
-    ];
-  }
-
-  function fingerprint(rect) {
-    sampler.drawImage(video, ...rect, 0, 0, sample.width, sample.height);
-    const {data: pixels} = sampler.getImageData(0, 0, sample.width, sample.height);
+  function fingerprint() {
+    sampler.drawImage(video, 0, 0, sample.width, sample.height);
+    const pixels = sampler.getImageData(0, 0, sample.width, sample.height).data;
     return pixels.filter((_, i) => i % 4 !== 3);
   }
 
-  function fullFrame() {
-    return fingerprint([0, 0, video.videoWidth, video.videoHeight]);
+  function sameBackground(a, b) {
+    return CameraScan.frameIsEmpty(a, b, sample.width, sample.height);
   }
 
-  function textFrame([x, y, width, height]) {
-    canvas.width = 960; canvas.height = 410;
-    ctx.fillStyle = 'white';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(video, x + width * .07, y + height * .047, width * .85, height * .057, 0, 0, 960, 100);
-    ctx.drawImage(video, x, y + height * .855, width, height * .145, 0, 205, 960, 200);
-    return canvas;
+  function prepareText(card) {
+    textContext.fillStyle = 'white';
+    textContext.fillRect(0, 0, textImage.width, textImage.height);
+    textContext.drawImage(card, 45, 46, 610, 57, 0, 0, 1100, 145);
+    textContext.drawImage(card, 0, 845, 700, 135, 0, 265, 1100, 230);
+    return textImage;
   }
 
-  async function lookup(printing) {
-    const path = printing.map(encodeURIComponent).join('/');
-    if (cache.has(path)) return cache.get(path);
-    const response = await fetch('https://api.scryfall.com/cards/' + path, {signal:AbortSignal.timeout(8000)});
-    if (response.status === 404) { cache.set(path, null); return null; }
-    if (!response.ok) throw Error('Card lookup is temporarily unavailable. Hold the card to retry.');
-    const card = await response.json();
-    const paper = card.games?.includes('paper') ? card : null;
-    cache.set(path, paper);
-    return paper;
+  async function getCard(url) {
+    if (cache.has(url)) return cache.get(url);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch(url, {signal:controller.signal});
+      if (response.status === 404) { cache.set(url, null); return null; }
+      if (!response.ok) throw Error('Card lookup is unavailable. Hold the card to retry.');
+      const result = await response.json();
+      cache.set(url, result);
+      return result;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function printingsFor(card) {
+    let url = card.prints_search_uri;
+    const printings = [];
+    while (url) {
+      if (new URL(url).origin !== 'https://api.scryfall.com') throw Error('Could not load the card printings.');
+      const response = await getCard(url);
+      if (!response) break;
+      printings.push(...response.data.filter(printing => !printing.digital && printing.games.includes('paper')));
+      url = response.has_more ? response.next_page : null;
+    }
+    return printings;
+  }
+
+  async function recognise(text, captured, token) {
+    const printing = CameraScan.readPrinting(text);
+    if (printing) {
+      const card = await getCard('https://api.scryfall.com/cards/' + printing.map(encodeURIComponent).join('/'));
+      if (token !== generation) return null;
+      if (card?.games.includes('paper') && (CameraScan.matchesTitle(text, card) || await CardVision.matchesArtwork(captured, card))) return card;
+    }
+    const names = text.split('\n').map(line => line.trim()).filter(line => /[a-z]{3}/i.test(line) && line.length >= 5 && line.length < 70).slice(0, 2);
+    for (const name of names) {
+      const card = await getCard('https://api.scryfall.com/cards/named?fuzzy=' + encodeURIComponent(name));
+      if (token !== generation) return null;
+      if (!card || !CameraScan.matchesTitle(text, card)) continue;
+      const printings = await printingsFor(card);
+      if (token !== generation) return null;
+      const match = CameraScan.choosePrinting(text, printings);
+      if (match && await CardVision.matchesArtwork(captured, match)) return match;
+      unresolved = {card, printings};
+      $('#scan-unresolved-name').textContent = card.name + ' recognised. Hold the bottom edge in focus to identify the printing.';
+      $('#scan-unresolved').hidden = false;
+      status.textContent = 'Reading the set and collector number…';
+      return null;
+    }
+    return null;
+  }
+
+  function notify(card, location) {
+    notice.textContent = `✓ Added ${card.name} · ${count(location)}/${BAG_SIZE}`;
+    notice.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { notice.hidden = true; }, 2500);
+    try { navigator.vibrate?.(70); } catch {}
+    try {
+      if (audio?.state === 'running') {
+        const tone = audio.createOscillator(), gain = audio.createGain();
+        tone.type = 'sine';
+        tone.frequency.setValueAtTime(880, audio.currentTime);
+        tone.frequency.setValueAtTime(1175, audio.currentTime + .08);
+        gain.gain.setValueAtTime(.12, audio.currentTime);
+        gain.gain.exponentialRampToValueAtTime(.001, audio.currentTime + .2);
+        tone.connect(gain); gain.connect(audio.destination);
+        tone.start(); tone.stop(audio.currentTime + .2);
+      }
+    } catch {}
   }
 
   function showLast() {
@@ -152,95 +259,125 @@ function scanCamera() {
     undo.disabled = !entry;
     if (!entry) { $('#scan-last').textContent = ''; return; }
     const {card, location, image} = entry;
-    $('#scan-last').innerHTML = `${image ? `<img src="${esc(image)}" alt="">` : ''}<div><strong>${esc(card.name)}</strong><br>${esc(card.setName)} · #${esc(card.number)} · ${esc(card.foil === 'normal' ? 'nonfoil' : card.foil)}<br>${esc(location.name)} · ${count(location)}/${BAG_SIZE}</div>`;
+    $('#scan-last').innerHTML = `${image ? `<img src="${esc(image)}" alt="${esc(card.name)}">` : ''}<div><strong>${esc(card.name)}</strong><br>${esc(card.setName)} · #${esc(card.number)}<br>${esc(card.foil === 'normal' ? 'Nonfoil' : card.foil)} · ${esc(location.name)}</div>`;
   }
 
   function save(card) {
-    const selectedFinish = finish.value;
+    if (locked) return;
+    const selectedFinish = finish();
     if (!card.finishes.includes(selectedFinish)) {
-      status.textContent = 'Select a finish available for this printing.';
+      status.textContent = `${card.name} is available in ${card.finishes.join(' or ')}. Change the finish toggle to continue.`;
       return;
     }
-    const location = byId(bag.value) || createLocation(locationName(), 'bag');
+    const existing = byId(bag.value);
+    const location = existing || {id:uid(),name:locationName(),kind:'bag',cards:[]};
     if (count(location) >= BAG_SIZE) { halt(); status.textContent = 'Bag is full. Choose another bag to continue.'; return; }
-    if (bag.value === 'new') {
-      bag.add(new Option(location.name, location.id));
-      bag.value = location.id;
-      bag.options[0].textContent = 'New bag · ' + locationName();
-    }
-    const entry = {id:card.id,name:card.name,set:card.set,setName:card.set_name,number:card.collector_number,
+    const cardEntry = {id:card.id,name:card.name,set:card.set,setName:card.set_name,number:card.collector_number,
       foil:selectedFinish === 'nonfoil' ? 'normal' : selectedFinish,rarity:card.rarity,condition:condition.value,
       language:card.lang,quantity:1,price:'',currency:'CAD',misprint:'false',altered:'false',signed:'false'};
-    location.cards = Core.add(location.cards, [entry]);
+    const previousCards = location.cards;
+    location.cards = Core.add(location.cards, [cardEntry]);
+    if (!existing) data.locations.push(location);
+    try {
+      view = 'storage'; active = location.id;
+      persist();
+    } catch {
+      location.cards = previousCards;
+      if (!existing) data.locations.splice(data.locations.indexOf(location), 1);
+      halt();
+      status.textContent = 'Could not save this card. Check that browser storage is available, then try again.';
+      return;
+    }
+    if (!existing) bag.add(new Option(location.name, location.id));
+    bag.value = location.id;
+    bag.options[0].textContent = 'New bag · ' + locationName();
     const image = card.image_uris?.small || card.card_faces?.[0]?.image_uris?.small;
-    history.push({card:entry,location,image:image?.startsWith('https://cards.scryfall.io/') ? image : ''});
+    history.push({card:cardEntry,location,image:image?.startsWith('https://cards.scryfall.io/') ? image : ''});
     locked = true;
-    evidence = null;
-    view = 'storage'; active = location.id;
-    persist();
-    showLast();
+    evidence = '';
+    clearFrames = 0;
+    $('#scan-unresolved').hidden = true;
+    unresolved = null;
+    manualPrintings = [];
+    $('#scan-printings').hidden = true;
+    showLast(); updateCount(); notify(card, location);
     if (count(location) === BAG_SIZE) {
       halt();
-      status.textContent = location.name + ' is full. Select a new bag and restart the camera.';
-    } else status.textContent = 'Added ' + card.name + '. Remove the card completely to continue.';
-  }
-
-  function tick(token) {
-    if (token !== generation) return;
-    timer = setTimeout(() => scan(token), 250);
+      status.textContent = `${location.name} is full at ${BAG_SIZE} cards. Choose another bag to continue.`;
+    } else status.textContent = `Added ${card.name}. Remove the card fully from view for the next scan.`;
   }
 
   async function scan(token) {
     if (token !== generation) return;
     try {
-      const rect = crop();
+      const cardImage = vision.capture(video);
+      const frame = fingerprint();
+      if (!baseline) {
+        if (cardImage) {
+          clearFrames = 0;
+          status.textContent = 'Clear the camera view briefly to start scanning.';
+        } else if (previousFrame && sameBackground(frame, previousFrame)) {
+          if (++clearFrames >= 3) {
+            baseline = frame;
+            clearFrames = 0;
+            status.textContent = 'Ready. Hold a card upright in view.';
+          }
+        } else clearFrames = 0;
+        previousFrame = frame;
+        return;
+      }
       if (locked) {
-        if (!CameraScan.frameIsEmpty(fullFrame(), baseline, sample.width, sample.height)) emptyFrames = 0;
-        else if (++emptyFrames >= 3) {
-          locked = false;
-          evidence = null;
-          status.textContent = 'Ready. Show the next card.';
-        }
+        if (!cardImage && sameBackground(frame, baseline)) {
+          if (++clearFrames >= 3) {
+            locked = false;
+            evidence = '';
+            baseline = frame;
+            status.textContent = 'Ready for the next card.';
+          }
+        } else clearFrames = 0;
         return;
       }
-      emptyFrames = 0;
-      if (CameraScan.distance(fingerprint(rect), guideBaseline) < 14) {
-        evidence = null;
+      if (!cardImage) {
+        evidence = '';
+        unresolved = null;
+        manualPrintings = [];
+        $('#scan-printings').hidden = true;
+        $('#scan-unresolved').hidden = true;
+        if (sameBackground(frame, baseline)) baseline = frame;
+        status.textContent = 'Show the whole card upright, including all four corners.';
         return;
       }
-      const {data: result} = await worker.recognize(textFrame(rect));
+      if (manualPrintings.length) return;
+      status.textContent = 'Reading card…';
+      const {data: result} = await worker.recognize(prepareText(cardImage));
       if (token !== generation) return;
-      const printing = CameraScan.readPrinting(result.text);
-      const card = printing && await lookup(printing);
+      const card = await recognise(result.text, cardImage, token);
       if (token !== generation) return;
-      if (!card || card.lang !== printing[2] || !CameraScan.matchesTitle(result.text, card)) {
-        evidence = null;
-        status.textContent = 'Hold the card steady and keep its name and bottom edge clear of glare.';
+      if (!card) {
+        evidence = '';
+        if (!unresolved) status.textContent = 'Move the card closer and avoid glare on the name and bottom edge.';
         return;
       }
-      // Two independent frames must identify the same printing before anything is saved.
       if (evidence === card.id) save(card);
       else { evidence = card.id; status.textContent = 'Checking ' + card.name + '…'; }
     } catch (error) {
-      if (token === generation) { evidence = null; status.textContent = error.message || 'Scan failed. Try again.'; }
+      if (token === generation) { evidence = ''; status.textContent = error?.message || 'Scan failed. Hold the card to retry.'; }
     } finally {
-      tick(token);
+      if (token === generation) timer = setTimeout(() => scan(token), 180);
     }
   }
 
   start.onclick = async () => {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      status.textContent = 'The camera requires HTTPS and a browser with camera access.';
-      return;
-    }
-    if (byId(bag.value) && count(byId(bag.value)) >= BAG_SIZE) {
-      status.textContent = 'Choose a bag with space first.';
-      return;
-    }
+    if (!navigator.mediaDevices?.getUserMedia) { status.textContent = 'Open the app in a browser with camera access over HTTPS.'; return; }
+    if (byId(bag.value) && count(byId(bag.value)) >= BAG_SIZE) { status.textContent = 'Choose a bag with space first.'; return; }
     const token = ++generation;
     start.disabled = bag.disabled = true;
-    status.textContent = 'Opening the rear camera…';
+    stop.hidden = false;
+    status.textContent = 'Opening camera…';
     try {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (Audio && !audio) audio = new Audio();
+      audio?.resume().catch(() => {});
       const camera = await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
       if (token !== generation) { camera.getTracks().forEach(track => track.stop()); return; }
       stream = camera;
@@ -248,54 +385,75 @@ function scanCamera() {
       video.srcObject = stream;
       await video.play();
       if (token !== generation) return;
+      const track = stream.getVideoTracks()[0];
+      if (track.getCapabilities?.().focusMode?.includes('continuous')) track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(() => {});
       start.hidden = true;
-      ready.hidden = stop.hidden = false;
-      status.textContent = 'Clear the entire camera view, then tap Guide is empty.';
+      status.textContent = 'Downloading card recognition…';
+      const {cv, OCR} = await CardVision.load();
+      if (token !== generation) return;
+      const loading = OCR.createWorker('eng', 1, {
+        cacheMethod:'none',
+        workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',
+        corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',
+        langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int',
+        logger:message => {
+          if (token === generation && !scanning) status.textContent = `Preparing scanner… ${Math.round(message.progress * 100)}%`;
+        }
+      });
+      let loadTimeout;
+      let expired = false;
+      loading.then(engine => { if (expired || token !== generation) engine.terminate(); }).catch(() => {});
+      const engine = await Promise.race([loading, new Promise((_, reject) => {
+        loadTimeout = setTimeout(() => { expired = true; reject(Error('Recognition took too long to load. Check your connection and try again.')); }, 60000);
+      })]).finally(() => clearTimeout(loadTimeout));
+      if (token !== generation) return;
+      worker = engine;
+      await worker.setParameters({tessedit_pageseg_mode:'11'});
+      vision = CardVision.create(cv);
+      scanning = true;
+      status.textContent = 'Clear the camera view briefly to start scanning.';
       navigator.wakeLock?.request('screen').then(lock => {
         if (token === generation) wakeLock = lock;
         else lock.release().catch(() => {});
       }).catch(() => {});
+      scan(token);
     } catch (error) {
       if (token !== generation) return;
       halt();
-      status.textContent = 'Could not open the camera. Check this site’s camera permission and try again.';
+      status.textContent = error?.name === 'NotAllowedError' ? 'Allow camera access for this site, then tap Start camera.' : error?.message || 'Could not start recognition. Check your connection and try again.';
     }
   };
 
-  ready.onclick = async () => {
-    if (busy) return;
-    busy = true;
-    ready.hidden = true;
-    baseline = fullFrame();
-    guideBaseline = fingerprint(crop());
-    emptyFrames = 0;
-    const token = generation;
-    status.textContent = 'Loading card recognition…';
-    try {
-      const OCR = await CameraScan.loadOCR();
-      if (token !== generation) return;
-      const engine = await OCR.createWorker('eng', 1);
-      if (token !== generation) { await engine.terminate(); return; }
-      worker = engine;
-      await worker.setParameters({tessedit_pageseg_mode:'11'});
-      tick(token);
-    } catch (error) {
-      if (token !== generation) return;
-      halt();
-      status.textContent = error.message || 'Could not start recognition.';
-    }
-  };
-  stop.onclick = () => { halt(); status.textContent = 'Camera stopped. Scanned cards are saved.'; };
+  stop.onclick = () => { halt(); status.textContent = 'Camera stopped. Your scanned cards are saved.'; };
+  bag.onchange = updateCount;
+  document.querySelectorAll('input[name="scan-finish"]').forEach(input => input.onchange = () => { evidence = ''; });
   undo.onclick = () => {
-    const {card,location} = history.pop();
-    const index = location.cards.findIndex(item => Core.key(item) === Core.key(card));
-    if (index >= 0 && --location.cards[index].quantity === 0) location.cards.splice(index, 1);
-    persist();
-    showLast();
-    status.textContent = 'Removed ' + card.name + '. Clear the guide before scanning again.';
+    const entry = history.at(-1);
+    if (!entry) return;
+    const previousCards = entry.location.cards;
+    entry.location.cards = entry.location.cards.map(card => Core.key(card) === Core.key(entry.card) ? {...card,quantity:card.quantity - 1} : card).filter(card => card.quantity > 0);
+    try { persist(); }
+    catch { entry.location.cards = previousCards; status.textContent = 'Could not save the undo. Try again.'; return; }
+    history.pop();
+    notice.hidden = true;
+    showLast(); updateCount();
+    status.textContent = 'Removed ' + entry.card.name + '. Clear the camera view before scanning again.';
+  };
+  $('#scan-choose').onclick = () => {
+    if (!unresolved) return;
+    manualPrintings = unresolved.printings;
+    $('#scan-printing').innerHTML = manualPrintings.map((card, index) => `<option value="${index}">${esc(card.set_name)} #${esc(card.collector_number)}</option>`).join('');
+    $('#scan-printings').hidden = false;
+  };
+  $('#scan-add-printing').onclick = () => {
+    const card = manualPrintings[Number($('#scan-printing').value)];
+    if (card && scanning && !locked) save(card);
   };
   dialog.addEventListener('close', () => {
     halt();
+    clearTimeout(noticeTimer);
+    audio?.close().catch(() => {});
     dialog.classList.remove('scan-dialog');
   }, {once:true});
+  updateCount();
 }
