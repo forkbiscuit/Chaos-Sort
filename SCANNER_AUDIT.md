@@ -2,6 +2,8 @@
 
 Scope: the continuous camera workflow, printing lookup, duplicate protection, finish controls, scanner saves and Safari/WebKit recovery. Existing CSV, voice entry and optional manual cloud sync are outside this audit. No collection migration or deletion is needed.
 
+The subsequent full-screen update replaces the scrolling modal with a viewport-sized scanner. It removes the condition dropdown and etched option, uses Near Mint for every scan, and shows a small NM chip. Cover scaling fills the preview; detection, OCR and removal tracking use that same visible crop. Compact controls remain on screen in portrait and landscape.
+
 ## Issues addressed
 
 | Issue                                                                                         | Resulting behaviour                                                                                                                                                                                                  |
@@ -32,6 +34,8 @@ Scope: the continuous camera workflow, printing lookup, duplicate protection, fi
 
 ## Validation
 
+The full-screen revision was checked at 390×844, 430×932, 844×390 and 1440×900. Camera area occupied 67–72% of the viewport, controls stayed inside it, the dialog remained closed, and only Nonfoil/Foil plus the NM chip were present. A focused photo replay verified Near Mint persistence, both finishes, partial-removal protection, duplicate re-entry, finish correction, undo and the recovery checks below. Escape also restored the collection view. The 30-card performance sample below comes from the preceding scanner audit.
+
 The unit suite covers CSV/core behaviour, collector parsing, printing ambiguity, title matching, removal timing, exposure tolerance, lookup caching, cancellation and transient errors.
 
 The browser runner replays the two supplied phone photos through a live canvas video stream in WebKit 26.5. Recognition uses the actual OpenCV and Tesseract libraries and public Scryfall metadata. Artwork requests are blocked throughout. Public resources are cached to make repeat tests reproducible.
@@ -48,5 +52,5 @@ The recovery checks passed for delayed responses, stop/close cancellation, stall
 - Show an upright, readable card with all four corners visible. Glare, blur, occlusion, unusual frames and very small text can need another reading or manual printing verification.
 - The loaded OCR model is English. Non-English cards and unusual layouts can require manual entry; this audit does not establish ManaBox-level recognition coverage.
 - Fully removing a card must be observable by the camera. A swap with no empty interval intentionally remains blocked; a tiny corner or fully obscured card cannot be guaranteed trackable.
-- Foil, etched finish and physical condition are manual choices. This workflow does not infer them from appearance.
+- Nonfoil/Foil is a manual choice. Camera scans assume Near Mint condition; etched is not offered by the scanner. This workflow does not infer finish or condition from appearance.
 - This test uses WebKit with photo video, not access to Robert's physical iPhone camera. Sensor autofocus, live lighting and hardware performance remain device-dependent.

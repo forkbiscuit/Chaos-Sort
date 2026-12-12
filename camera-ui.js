@@ -1,34 +1,39 @@
 function scanCamera() {
+  if (document.querySelector("#scan-screen")) return;
   const locations = data.locations.filter(
     (item) => item.kind === "bag" && count(item) < BAG_SIZE,
   );
-  modal(
-    "Scan cards",
-    `
-    <div class='scan-bag-row'><label for='scan-bag'>Bag</label><span id='scan-count'></span></div>
-    <select id='scan-bag'><option value='new'>New bag · ${esc(locationName())}</option>${locations.map((item) => `<option value='${esc(item.id)}' ${item.id === active ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select>
-    <p id='scan-status' role='status'>Point at an upright card, then start.</p>
-    <div id='scan-preview' class='scan-preview' hidden><video playsinline muted autoplay></video><div class='scan-guide' aria-hidden='true'></div><div id='scan-notice' class='scan-notice' role='status' hidden></div></div>
-    <div class='scan-settings'><fieldset class='scan-finish'><legend>Next card finish</legend><div class='finish-toggle'>${[
+  const trigger = document.activeElement;
+  const screen = document.createElement("section");
+  screen.id = "scan-screen";
+  screen.className = "scan-screen";
+  screen.setAttribute("aria-labelledby", "scan-title");
+  screen.tabIndex = -1;
+  screen.innerHTML = `
+    <header class='scan-header'><h2 id='scan-title'>Scan cards</h2><span id='scan-count'></span><span class='scan-condition-chip' aria-label='Condition: Near Mint' title='All scanned cards are Near Mint'>NM</span><button id='scan-close' class='icon' aria-label='Close'>×</button></header>
+    <div class='scan-topbar'><label class='scan-sr-only' for='scan-bag'>Bag</label><select id='scan-bag'><option value='new'>New bag · ${esc(locationName())}</option>${locations.map((item) => `<option value='${esc(item.id)}' ${item.id === active ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select></div>
+    <div id='scan-preview' class='scan-preview'><video playsinline muted autoplay></video><div class='scan-guide' aria-hidden='true'></div><p id='scan-status' role='status'>Point at an upright card, then start.</p><div id='scan-notice' class='scan-notice' role='status' hidden></div>
+    <div id='scan-last' class='scan-last' aria-live='polite' hidden></div>
+    <div id='scan-unresolved' hidden><p id='scan-unresolved-name'></p><label for='scan-printing'>Choose printing</label><select id='scan-printing'></select><button id='scan-add-printing' class='primary'>Add this printing</button></div></div>
+    <div class='scan-footer'><fieldset class='scan-finish'><legend class='scan-sr-only'>Next card finish</legend><div class='finish-toggle'>${[
       ["nonfoil", "Nonfoil"],
       ["foil", "Foil"],
-      ["etched", "Etched"],
     ]
       .map(
         ([value, label]) =>
           `<label><input type='radio' name='scan-finish' value='${value}' ${value === "nonfoil" ? "checked" : ""}><span>${label}</span></label>`,
       )
-      .join(
-        "",
-      )}</div></fieldset><label>Condition<select id='scan-condition'>${["near_mint", "lightly_played", "moderately_played", "heavily_played", "damaged"].map((value) => `<option value='${value}'>${value.replaceAll("_", " ")}</option>`).join("")}</select></label></div>
+      .join("")}</div></fieldset>
     <div class='toolbar scan-controls'><button id='scan-start' class='primary'>Start camera</button><button id='scan-stop' hidden>Stop camera</button><button id='scan-resume' hidden>Card removed? Resume</button><button id='scan-undo' disabled>Undo last scan</button></div>
-    <div id='scan-last' class='scan-last' aria-live='polite'></div>
-    <div id='scan-unresolved' hidden><p id='scan-unresolved-name'></p><label for='scan-printing'>Choose printing</label><select id='scan-printing'></select><button id='scan-add-printing' class='primary'>Add this printing</button></div>
-    <details><summary>Recognition details</summary><p id='scan-reading' class='muted'>Waiting for a card.</p><pre id='scan-ocr' style='white-space:pre-wrap;font-size:12px'></pre></details>`,
+    <details class='scan-diagnostics'><summary>Recognition details</summary><p id='scan-reading' class='muted'>Waiting for a card.</p><pre id='scan-ocr' style='white-space:pre-wrap;font-size:12px'></pre></details></div>`;
+  const background = [...document.body.children].filter((item) =>
+    item.matches("main, aside"),
   );
-  const dialog = $("#modal"),
-    body = $("#modal-body");
-  dialog.classList.add("scan-dialog");
+  const priorInert = background.map((item) => item.inert);
+  background.forEach((item) => (item.inert = true));
+  document.body.classList.add("scanner-open");
+  document.body.append(screen);
+  const body = screen;
   const element = (id) => body.querySelector("#" + id);
   const video = body.querySelector("video"),
     bag = element("scan-bag"),
@@ -61,7 +66,7 @@ function scanCamera() {
   const alive = (token) => !closed && token === generation;
   const settings = () => ({
     finish: body.querySelector("input[name=scan-finish]:checked").value,
-    condition: element("scan-condition").value,
+    condition: "near_mint",
   });
   const jobAlive = (task) =>
     alive(task.generation) &&
@@ -82,7 +87,6 @@ function scanCamera() {
     }
     const total = count(byId(bag.value) || { cards: [] });
     element("scan-count").textContent = `${total} / ${BAG_SIZE}`;
-    $("#modal-title").textContent = `Scan cards · ${total}/${BAG_SIZE}`;
     bag.options[0].textContent = "New bag · " + locationName();
   }
 
@@ -180,13 +184,20 @@ function scanCamera() {
   function showLast() {
     const entry = history.at(-1);
     undo.disabled = !entry;
+    last.hidden = !entry;
     if (!entry) {
       last.textContent = "";
       return;
     }
     const card = entry.item,
       location = byId(entry.location);
-    last.innerHTML = `<div class='scan-thumbnail'><span>MTG</span>${entry.image ? `<img src='${esc(entry.image)}' alt='${esc(card.name)}'>` : ""}</div><div><strong>${esc(card.name)}</strong><br>${esc(card.setName)} · #${esc(card.number)}<br>${esc(location.name)}<label>Last card finish<select aria-label='Last card finish'>${entry.finishes.map((value) => `<option value='${value}' ${value === (card.foil === "normal" ? "nonfoil" : card.foil) ? "selected" : ""}>${value === "nonfoil" ? "Nonfoil" : value}</option>`).join("")}</select></label></div>`;
+    last.innerHTML = `<div class='scan-thumbnail'><span>MTG</span>${entry.image ? `<img src='${esc(entry.image)}' alt='${esc(card.name)}'>` : ""}</div><div class='scan-last-copy'><strong>${esc(card.name)}</strong><small>${esc(card.setName)} · #${esc(card.number)} · ${esc(location.name)}</small></div><label class='scan-last-finish'><span>Last card</span><select aria-label='Last card finish'>${entry.finishes
+      .filter((value) => value === "nonfoil" || value === "foil")
+      .map(
+        (value) =>
+          `<option value='${value}' ${value === (card.foil === "normal" ? "nonfoil" : card.foil) ? "selected" : ""}>${value === "nonfoil" ? "Nonfoil" : "Foil"}</option>`,
+      )
+      .join("")}</select></label>`;
     const image = last.querySelector("img");
     if (image) image.onerror = () => image.remove();
     last.querySelector("select").onchange = (event) => {
@@ -218,6 +229,16 @@ function scanCamera() {
   function save(card, task, selected = task.settings) {
     if (!jobAlive(task) || gate.locked) return;
     if (!card.finishes.includes(selected.finish)) {
+      if (
+        !card.finishes.some((value) => value === "nonfoil" || value === "foil")
+      ) {
+        say(
+          "This printing is etched-only. Remove it and scan another card.",
+          task,
+        );
+        nextAttempt = performance.now() + 1500;
+        return;
+      }
       pendingFinish = { card, task };
       say(
         `${card.name} is available in ${card.finishes.join(" or ")}. Select that finish to add it.`,
@@ -628,18 +649,34 @@ function scanCamera() {
       );
   };
   document.addEventListener("visibilitychange", visibility);
-  dialog.addEventListener(
-    "close",
-    () => {
-      closed = true;
-      halt();
-      clearTimeout(noticeTimer);
-      document.removeEventListener("visibilitychange", visibility);
-      audio?.close().catch(() => {});
-      dialog.classList.remove("scan-dialog");
-      if (dirty) render();
-    },
-    { once: true },
-  );
+  function closeScanner() {
+    if (closed) return;
+    closed = true;
+    halt();
+    clearTimeout(noticeTimer);
+    document.removeEventListener("visibilitychange", visibility);
+    document.removeEventListener("keydown", keyboard);
+    window.removeEventListener("pagehide", closeScanner);
+    audio?.close().catch(() => {});
+    screen.remove();
+    document.body.classList.remove("scanner-open");
+    background.forEach((item, index) => (item.inert = priorInert[index]));
+    if (dirty) render();
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    else
+      document
+        .querySelector('[data-action="camera"]')
+        ?.focus({ preventScroll: true });
+  }
+  function keyboard(event) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeScanner();
+    }
+  }
+  element("scan-close").onclick = closeScanner;
+  document.addEventListener("keydown", keyboard);
+  window.addEventListener("pagehide", closeScanner);
   updateCount();
+  element("scan-close").focus({ preventScroll: true });
 }

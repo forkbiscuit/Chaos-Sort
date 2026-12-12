@@ -287,6 +287,65 @@ const server = http.createServer((req, res) => {
     try {
       await page.evaluate(() => window.photoFrame("card", 1));
       await page.getByRole("button", { name: "Scan with camera" }).click();
+      for (const viewport of [
+        { width: 390, height: 844 },
+        { width: 430, height: 932 },
+        { width: 844, height: 390 },
+        { width: 1440, height: 900 },
+      ]) {
+        await page.setViewportSize(viewport);
+        const layout = await page.evaluate(() => {
+          const screen = document.querySelector("#scan-screen"),
+            video = screen.querySelector("video"),
+            preview = video.parentElement;
+          const frame = screen.getBoundingClientRect(),
+            camera = preview.getBoundingClientRect();
+          const controls = [
+            ...screen.querySelectorAll(
+              "#scan-close, #scan-bag, .finish-toggle, .scan-controls",
+            ),
+          ].map((el) => el.getBoundingClientRect());
+          return {
+            width: frame.width,
+            height: frame.height,
+            cameraArea:
+              (camera.width * camera.height) / (innerWidth * innerHeight),
+            controlsInside: controls.every(
+              (r) =>
+                r.left >= 0 &&
+                r.top >= 0 &&
+                r.right <= innerWidth + 1 &&
+                r.bottom <= innerHeight + 1,
+            ),
+            modalOpen: document.querySelector("#modal").open,
+            finishes: [
+              ...screen.querySelectorAll("input[name=scan-finish]"),
+            ].map((el) => el.value),
+            condition: screen.querySelector(".scan-condition-chip").textContent,
+            conditionSelect: !!screen.querySelector("#scan-condition"),
+            fit: getComputedStyle(video).objectFit,
+          };
+        });
+        if (
+          Math.abs(layout.width - viewport.width) > 1 ||
+          Math.abs(layout.height - viewport.height) > 1 ||
+          !layout.controlsInside ||
+          layout.modalOpen ||
+          layout.cameraArea < 0.55 ||
+          layout.fit !== "cover" ||
+          layout.condition !== "NM" ||
+          layout.conditionSelect ||
+          layout.finishes.join() !== "nonfoil,foil"
+        )
+          throw Error(
+            "Fullscreen layout failed " + JSON.stringify({ viewport, layout }),
+          );
+        console.log(
+          "PASS fullscreen layout",
+          JSON.stringify({ viewport, cameraArea: layout.cameraArea }),
+        );
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
       await page.getByRole("button", { name: "Start camera" }).click();
       const total = () =>
         page.evaluate(
@@ -309,6 +368,15 @@ const server = http.createServer((req, res) => {
         "PHOTO ADDED",
         await page.locator("#scan-notice").textContent(),
       );
+      await page.screenshot({ path: "/tmp/chaos-fullscreen-scanner.png" });
+      if (
+        !(await page.evaluate(() =>
+          JSON.parse(
+            localStorage.getItem("chaos-sort-v1"),
+          ).locations[0].cards.every((c) => c.condition === "near_mint"),
+        ))
+      )
+        throw Error("Scanner did not default condition to NM");
       await page.waitForTimeout(2000);
       if ((await total()) !== 1) throw Error("Held card was counted twice");
       await page.evaluate(() => window.photoFrame("partial", 1));

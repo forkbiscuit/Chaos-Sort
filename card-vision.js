@@ -83,6 +83,27 @@ const CardVision = (() => {
     ];
   }
 
+  function viewRect(video) {
+    const width = video.videoWidth,
+      height = video.videoHeight;
+    const box = video.getBoundingClientRect?.();
+    if (
+      !box?.width ||
+      !box?.height ||
+      getComputedStyle(video).objectFit !== "cover"
+    )
+      return { x: 0, y: 0, width, height };
+    const scale = Math.max(box.width / width, box.height / height);
+    const visibleWidth = box.width / scale,
+      visibleHeight = box.height / scale;
+    return {
+      x: (width - visibleWidth) / 2,
+      y: (height - visibleHeight) / 2,
+      width: visibleWidth,
+      height: visibleHeight,
+    };
+  }
+
   function create(cv) {
     const frame = document.createElement("canvas");
     const context = frame.getContext("2d", { willReadFrequently: true });
@@ -106,13 +127,21 @@ const CardVision = (() => {
 
     function capture(video) {
       cardPresent = false;
-      const scale = Math.min(
-        1,
-        800 / Math.max(video.videoWidth, video.videoHeight),
+      const visible = viewRect(video);
+      const scale = Math.min(1, 800 / Math.max(visible.width, visible.height));
+      frame.width = Math.round(visible.width * scale);
+      frame.height = Math.round(visible.height * scale);
+      context.drawImage(
+        video,
+        visible.x,
+        visible.y,
+        visible.width,
+        visible.height,
+        0,
+        0,
+        frame.width,
+        frame.height,
       );
-      frame.width = Math.round(video.videoWidth * scale);
-      frame.height = Math.round(video.videoHeight * scale);
-      context.drawImage(video, 0, 0, frame.width, frame.height);
       const source = cv.imread(frame);
       const gray = new cv.Mat(),
         edges = new cv.Mat();
@@ -204,8 +233,8 @@ const CardVision = (() => {
         const xs = best.points.map((point) => point.x / scale),
           ys = best.points.map((point) => point.y / scale);
         bounds = {
-          x: Math.min(...xs),
-          y: Math.min(...ys),
+          x: Math.min(...xs) + visible.x,
+          y: Math.min(...ys) + visible.y,
           width: Math.max(...xs) - Math.min(...xs),
           height: Math.max(...ys) - Math.min(...ys),
         };
@@ -223,9 +252,19 @@ const CardVision = (() => {
         );
         const transform = cv.getPerspectiveTransform(from, to);
         // Use original camera resolution for the tiny collector text.
-        full.width = video.videoWidth;
-        full.height = video.videoHeight;
-        fullContext.drawImage(video, 0, 0);
+        full.width = Math.round(visible.width);
+        full.height = Math.round(visible.height);
+        fullContext.drawImage(
+          video,
+          visible.x,
+          visible.y,
+          visible.width,
+          visible.height,
+          0,
+          0,
+          full.width,
+          full.height,
+        );
         const original = cv.imread(full),
           output = new cv.Mat();
         try {
@@ -398,5 +437,5 @@ const CardVision = (() => {
     };
   }
 
-  return { load, create };
+  return { load, create, viewRect };
 })();
