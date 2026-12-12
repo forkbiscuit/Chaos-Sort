@@ -16,9 +16,13 @@ Serve the repository using `python3 -m http.server 8000` and visit `http://local
 
 ## Camera scanning
 
-On a phone, open **Scan with camera**, choose a bag, select the foil/nonfoil toggle and tap **Start camera**. Point at an upright card with all four corners visible, including while recognition loads. The scanner detects its edges and straightens the image. After two readings agree, the card is added automatically and an **Added** message, sound and supported vibration confirm the save. Remove the card completely from view before presenting another copy, including duplicates.
+On a phone, open **Scan with camera**, choose a bag, select **Next card finish** and tap **Start camera**. Point at an upright card with all four corners visible, including while recognition loads. The scanner straightens the card, waits for two stable camera observations, then checks one OCR reading against Scryfall. An **Added** message, sound and supported vibration confirm that the card has been saved. Remove it completely from view, then present the next card, including duplicates. The empty view needs to be visible briefly (at least 120 ms across multiple observations); there is no multi-second cooldown.
 
-Recognition runs in the browser and checks the printed name, set and collector number with Scryfall. Artwork downloads are optional display images. An unclear printing stays on screen for another reading and offers **Choose printing**. Recognition details show the actual text and printing information read by the camera. Foil and condition are selected by hand. Camera sessions stop when a bag reaches 30 cards. Bags created under the old limit can still be opened and exported.
+Recognition runs in the browser and checks the printed name, set and collector number with Scryfall. Artwork is an optional thumbnail and cannot block a scan. An unclear printing offers **Choose printing**. Recognition details show the text and printing information read by the camera. Foil and condition are selected by hand and captured at the start of each reading; changing the toggle affects the next reading. **Last card finish** corrects the last saved copy, and **Undo last scan** removes it. Camera sessions stop when a bag reaches 30 cards. Bags created under the old limit can still be opened and exported.
+
+The scanner follows the saved card's image features while it leaves the frame, rather than comparing the table with an old background image. If tracking remains stuck after removal, **Card removed? Resume** appears as an explicit recovery control. A stop, close, interrupted camera or hidden tab cancels pending work. Loading and OCR timeouts leave a restart control. Scans require readable text and an internet connection; the first start downloads the recognition libraries and language model. This is browser OCR, with printing verification when the text is unclear. It cannot identify foil or condition visually.
+
+See [SCANNER_AUDIT.md](SCANNER_AUDIT.md) for the issues addressed, test coverage and measured replay timings.
 
 ## Private cross-device sync (optional)
 
@@ -33,4 +37,12 @@ Sync is manual in this draft, not real-time; an expired session requires signing
 
 ## Tests
 
-Run `node --test core.test.js camera.test.js`. The app starts empty; no personal CSV is committed.
+Run `node --test core.test.js camera.test.js scan-lookup.test.js`. The app starts empty; no personal CSV or card photos are committed.
+
+For the camera integration check, install Playwright separately (`npm install --no-save playwright` and `npx playwright install --with-deps webkit`). Supply portrait phone photos of Dawnstrike Vanguard (EOE #10) and Memorial Vault (EOE #145):
+
+```sh
+node scanner-browser-check.cjs /path/to/dawnstrike.jpeg /path/to/memorial.jpeg
+```
+
+The runner uses real OCR and Scryfall metadata, feeds the photos through a canvas video stream in WebKit, deliberately blocks artwork, and exercises a 30-card bag plus recovery cases. It requires `curl` and internet access; downloaded public test resources are cached under `/tmp/chaos-photo-resources`. Set `FLOW_CARD_LIMIT=3` for a shorter recovery-focused run. Replay timings measure the execution machine, not a physical iPhone's autofocus or CPU.
