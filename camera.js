@@ -3,12 +3,19 @@ const CameraScan = (() => {
 
   function readPrinting(text) {
     // Modern footer: a rarity letter, collector number, and set/language codes.
-    const modern = text.match(/(?:^|\n)\s*[CMRULPS]\s*([0-9]{3,5}[a-z]?)\b[^\n]*\n\s*([a-z0-9]{3,6})\s*[•·★*.:|-]?\s*(EN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT)\b/i);
-    const earlier = text.match(/\b(\d{2,5}[a-z]?)\s*\/\s*\d{2,5}[^\n]*\n\s*([a-z0-9]{3,6})\s*[•·★*.:|-]?\s*(EN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT)\b/i);
-    const match = modern || earlier;
-    if (!match) return null;
-    const [, number, set, language] = match;
-    return [set.toLowerCase(), number.replace(/^0+(?=\d)/, '').toLowerCase(), language.toLowerCase()];
+    const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
+    for (let index = lines.length - 1; index > 0; index--) {
+      const footer = lines[index].match(/^([a-z0-9]{3,6})\s*[•·★*+.:|-]?\s+(EN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT)\b/i);
+      if (!footer) continue;
+      const [, set, language] = footer;
+      for (let previous = index - 1; previous >= Math.max(0, index - 3); previous--) {
+        const line = lines[previous];
+        const number = line.match(/^[CMRULPS]\s*([0-9]{3,5}[a-z]?)\b/i)
+          || line.match(/^(\d{2,5}[a-z]?)\s*\/\s*\d{2,5}\b/i);
+        if (number) return [set.toLowerCase(), number[1].replace(/^0+(?=\d)/, '').toLowerCase(), language.toLowerCase()];
+      }
+    }
+    return null;
   }
 
   function matchesTitle(text, card) {
@@ -123,7 +130,7 @@ function scanCamera() {
     canvas.width = 960; canvas.height = 410;
     ctx.fillStyle = 'white';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(video, x + width * .035, y + height * .015, width * .93, height * .115, 0, 0, 960, 160);
+    ctx.drawImage(video, x + width * .07, y + height * .047, width * .85, height * .057, 0, 0, 960, 100);
     ctx.drawImage(video, x, y + height * .855, width, height * .145, 0, 205, 960, 200);
     return canvas;
   }
