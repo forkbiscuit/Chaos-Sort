@@ -34,7 +34,7 @@ This pass covers the collection UI, CSV imports, backups, voice entry, scanner p
 
 ## Validation
 
-Completed: **28 unit tests**, **20 app browser cases**, a full **30-card scanner session** with recovery cases, and the **Forest screenshot regression**, on WebKit 27.2. The real ManaBox export also parsed as 2,691 eligible cards, with 97 excluded copies. Its contents were not added to the repository.
+Completed: **28 unit tests**, **21 app browser cases**, a full **30-card scanner session** with recovery cases, and the **Forest screenshot regression**, on WebKit 27.2. The real ManaBox export also parsed as 2,691 eligible cards, with 97 excluded copies. Its contents were not added to the repository.
 
 - Unit checks cover CSV, quantities, merge behaviour, backup validation, metadata lookup, cancellation and printing ambiguity.
 - `app-browser-check.cjs` exercises failed saves and retries, moves/removals, bag capacity, CSV races and duplicates, backup recovery, conflicting tabs, escaped markup, live lookup results, voice cancellation/corrections/verification, and mocked cloud validation/conflicts/timeouts.

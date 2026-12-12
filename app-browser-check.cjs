@@ -196,6 +196,11 @@ async function upload(page, content) {
   );
 }
 async function run(name, test, seed = base(), options = {}) {
+  if (
+    process.env.APP_CHECK_FILTER &&
+    !name.includes(process.env.APP_CHECK_FILTER)
+  )
+    return;
   const state = await setup(seed, options);
   try {
     await test(state.page);
@@ -849,6 +854,26 @@ async function run(name, test, seed = base(), options = {}) {
       },
       base(),
       { blocked: true },
+    );
+    await run(
+      "a verified cloud backup can repair corrupt local saved data",
+      async (page) => {
+        await page.route("https://sync.example/**", (request) =>
+          request.fulfill({
+            json: [{ revision: "repaired", payload: base() }],
+          }),
+        );
+        await nav(page, "settings");
+        await page
+          .getByRole("button", { name: "Download cloud collection" })
+          .click();
+        await page.waitForFunction(() => !cloudBusy);
+        assert.equal(total(await read(page)), 2);
+        assert.equal(await page.locator('[role="alert"]').count(), 0);
+        assert.equal(await page.evaluate(() => revision), "repaired");
+      },
+      base(),
+      { raw: "{broken", cloud: true },
     );
     console.log("APP BROWSER CHECKS PASSED", passed);
   } finally {

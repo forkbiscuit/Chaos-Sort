@@ -556,7 +556,7 @@ async function cloudAction(action) {
     if (action === "pull") {
       if (!current) return toast("No cloud collection yet. Save yours first.");
       if (!confirm("Replace local data with the cloud collection?")) return;
-      commitCollection(current.payload);
+      commitCollection(current.payload, true, true);
       revision = current.revision;
       toast("Cloud collection downloaded");
     }
