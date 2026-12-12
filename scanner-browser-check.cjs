@@ -1,4 +1,4 @@
-const { chromium, webkit, devices } = require("playwright");
+const { chromium, webkit, devices } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");

@@ -1,5 +1,7 @@
 # Camera scanner audit
 
+The wider collection, import, backup, voice and cloud-client pass is documented in [APP_AUDIT.md](APP_AUDIT.md), including the shared persistence layer now used by the scanner.
+
 ## Sleeved Forest regression
 
 The full-screen version still failed to detect the supplied Forest (HOB #193). This was reproduced from its actual camera screenshot, rather than the two previously passing card photos. The detector merged sleeve reflections, the border and wood grain into a concave contour and rejected it before OCR ran.

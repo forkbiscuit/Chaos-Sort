@@ -123,3 +123,28 @@ test("an invalid exact printing proceeds to OCR fallback instead of searching al
   );
   assert.equal(requests.length, 1);
 });
+
+test("cyclic print-search pages stop and can be fetched again after recovery", async () => {
+  let broken = true,
+    pages = 0;
+  const api = Lookup.create(async (target) => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      if (target.includes("/named?")) return card;
+      pages++;
+      return { data: [card], has_more: broken, next_page: target };
+    },
+  }));
+  const reader = Lookup.reader(api, parser);
+  await assert.rejects(
+    reader.resolve("Memorial Vault\nEOE EN"),
+    /repeated page/,
+  );
+  broken = false;
+  assert.equal(
+    (await reader.resolve("Memorial Vault\nEOE EN")).card.id,
+    "vault",
+  );
+  assert.equal(pages, 2);
+});

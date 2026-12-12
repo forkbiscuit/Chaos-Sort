@@ -69,7 +69,7 @@ const ScanLookup = (() => {
         await delay(350, signal);
       }
     }
-    return { get };
+    return { get, invalidate: (url) => cache.delete(url) };
   }
 
   function reader(api, parser) {
@@ -82,7 +82,15 @@ const ScanLookup = (() => {
         );
       async function pages(url) {
         const result = [];
+        const visited = new Set();
         while (url) {
+          if (visited.has(url)) {
+            api.invalidate?.(url);
+            throw Error(
+              "Card service returned a repeated page. Retry this card.",
+            );
+          }
+          visited.add(url);
           const page = await api.get(url, signal);
           if (!page) break;
           result.push(

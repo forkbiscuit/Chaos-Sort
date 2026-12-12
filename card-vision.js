@@ -120,7 +120,8 @@ const CardVision = (() => {
       cardCorners = null;
     let cardPresent = false;
     let descriptors = null,
-      referencePoints = null;
+      referencePoints = null,
+      disposed = false;
     const orb = new cv.ORB();
     orb.setMaxFeatures?.(1000);
     const matcher = new cv.BFMatcher(cv.NORM_HAMMING, false);
@@ -312,6 +313,7 @@ const CardVision = (() => {
     function remember() {
       descriptors?.delete();
       referencePoints?.delete();
+      descriptors = referencePoints = null;
       // Save features at the camera's scale and perspective. A mask excludes
       // the table, so background texture cannot keep the duplicate lock shut.
       const input = cv.imread(frame),
@@ -416,6 +418,8 @@ const CardVision = (() => {
     }
 
     function dispose() {
+      if (disposed) return;
+      disposed = true;
       descriptors?.delete();
       referencePoints?.delete();
       orb.delete();

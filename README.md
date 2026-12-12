@@ -26,6 +26,8 @@ The scanner follows the saved card's image features while it leaves the frame, r
 
 See [SCANNER_AUDIT.md](SCANNER_AUDIT.md) for the issues addressed, test coverage and measured replay timings.
 
+See [APP_AUDIT.md](APP_AUDIT.md) for collection, import, backup, voice and cloud-client fixes. All inventory changes use a shared save transaction; failed writes leave the current inventory unchanged. Invalid saved data remains available through a recovery Backup JSON download instead of being overwritten. Cloud downloads and restored backups are validated before saving.
+
 Sleeve reflections can break an otherwise clear border. The detector preserves clean outlines and recovers the outside of broken, concave outlines. OCR receives both the original title and a cleaned title strip, then re-reads the collector area or full card if a printing cannot be verified. A later successful reading takes precedence over an earlier bad footer. **Looking for a card** means the camera is running but an outline has not been found; it does not imply that the card was read.
 
 ## Private cross-device sync (optional)
@@ -42,6 +44,8 @@ Sync is manual in this draft, not real-time; an expired session requires signing
 ## Tests
 
 Run `node --test core.test.js camera.test.js scan-lookup.test.js`. The app starts empty; no personal CSV or card photos are committed.
+
+After installing Playwright/WebKit as below, run `node app-browser-check.cjs` for the app workflows and injected storage/network failures. Cloud tests are mocked; they do not connect to a configured Supabase account.
 
 For the camera integration check, install Playwright separately (`npm install --no-save playwright` and `npx playwright install --with-deps webkit`). Supply portrait phone photos of Dawnstrike Vanguard (EOE #10) and Memorial Vault (EOE #145):
 

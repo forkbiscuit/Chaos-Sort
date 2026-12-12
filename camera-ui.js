@@ -61,7 +61,7 @@ function scanCamera() {
     pendingFinish = null,
     nextAttempt = 0,
     lastSave = 0;
-  let stored = localStorage.getItem(STORAGE),
+  let storedData = data,
     dirty = false;
   const alive = (token) => !closed && token === generation;
   const settings = () => ({
@@ -91,11 +91,7 @@ function scanCamera() {
   }
 
   function write(location, cards) {
-    const baseline = stored || JSON.stringify({ locations: [], imports: [] });
-    if (
-      localStorage.getItem(STORAGE) !== stored ||
-      JSON.stringify(data) !== baseline
-    )
+    if (data !== storedData)
       throw Error(
         "Collection changed in another tab. Reload before continuing.",
       );
@@ -108,14 +104,12 @@ function scanCamera() {
           )
         : [...data.locations, updated],
     };
-    const serialized = JSON.stringify(next);
-    localStorage.setItem(STORAGE, serialized);
-    stored = serialized;
-    data = next;
+    commitCollection(next, false);
+    storedData = data;
     dirty = true;
     view = "storage";
     active = location.id;
-    return updated;
+    return byId(location.id);
   }
 
   function cancelReading() {
@@ -138,7 +132,9 @@ function scanCamera() {
         track.stop();
       }
     worker?.terminate().catch(() => {});
-    vision?.dispose();
+    try {
+      vision?.dispose();
+    } catch {}
     wakeLock?.release().catch(() => {});
     stream = worker = vision = wakeLock = null;
     video.srcObject = null;
@@ -494,6 +490,10 @@ function scanCamera() {
   }
 
   async function startCamera() {
+    if (storageProblem) {
+      say(storageProblem);
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia) {
       say("Camera access requires HTTPS and a supported browser.");
       return;
