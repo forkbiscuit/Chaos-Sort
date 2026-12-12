@@ -10,9 +10,9 @@ process.env.SCAN_ENGINE ||= "webkit";
 process.env.PHOTO_FLOW ||= "1";
 process.env.FLOW_ONLY ||= "1";
 const photos = process.argv.slice(2);
-if (photos.length !== 2) {
+if (photos.length < 2) {
   console.error(
-    "Usage: node scanner-browser-check.cjs <dawnstrike-photo.jpeg> <memorial-photo.jpeg>",
+    "Usage: node scanner-browser-check.cjs <dawnstrike-photo.jpeg> <memorial-photo.jpeg> [forest-screenshot.webp] [mountain-screenshot.png]",
   );
   process.exit(1);
 }
@@ -20,11 +20,21 @@ const fixtures = [
   { file: path.resolve(photos[0]), name: "Dawnstrike Vanguard", number: "10" },
   { file: path.resolve(photos[1]), name: "Memorial Vault", number: "145" },
 ];
+const regressions = photos.slice(2).map((file) => path.resolve(file));
+if (
+  (process.env.REGRESSION_FLOW === "1" || process.env.DETECTION_ONLY === "1") &&
+  !regressions.length
+)
+  throw Error(
+    "Supply the failing Forest screenshot as the third image argument.",
+  );
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");
-  const file = url.pathname.startsWith("/fixture-")
-    ? fixtures[Number(url.pathname.match(/fixture-(\d)/)[1])].file
-    : path.join(root, url.pathname === "/" ? "index.html" : url.pathname);
+  const file = url.pathname.startsWith("/regression-")
+    ? regressions[Number(url.pathname.match(/regression-(\d)/)[1])]
+    : url.pathname.startsWith("/fixture-")
+      ? fixtures[Number(url.pathname.match(/fixture-(\d)/)[1])].file
+      : path.join(root, url.pathname === "/" ? "index.html" : url.pathname);
   fs.readFile(file, (error, data) => {
     if (error) {
       res.writeHead(404);
@@ -137,8 +147,37 @@ const server = http.createServer((req, res) => {
       let image,
         mode = "empty",
         background,
-        moved = false;
+        moved = false,
+        regression = null;
       function draw() {
+        if (regression) {
+          const [x, y, width, height] = regression;
+          context.drawImage(
+            image,
+            0,
+            350,
+            70,
+            400,
+            0,
+            0,
+            frame.width,
+            frame.height,
+          );
+          if (mode !== "empty")
+            context.drawImage(
+              image,
+              x,
+              y,
+              width,
+              height,
+              mode === "partial" ? 200 : 0,
+              0,
+              frame.width,
+              frame.height,
+            );
+          requestAnimationFrame(draw);
+          return;
+        }
         context.fillStyle = "#827f77";
         context.fillRect(0, 0, 1080, 1440);
         if (background)
@@ -165,11 +204,23 @@ const server = http.createServer((req, res) => {
       }
       requestAnimationFrame(draw);
       window.photoFrame = async (next, index = 0) => {
+        regression = null;
+        if (frame.width !== 1080) frame.width = 1080;
+        if (frame.height !== 1440) frame.height = 1440;
         image = new Image();
         image.src = "/fixture-" + index + ".jpeg";
         await image.decode();
         mode = next;
         if (!background) background = image;
+      };
+      window.regressionFrame = async (next, index = 0) => {
+        image = new Image();
+        image.src = "/regression-" + index;
+        await image.decode();
+        regression = index === 0 ? [0, 270, 707, 810] : [532, 751, 256, 456];
+        if (frame.width !== regression[2]) frame.width = regression[2];
+        if (frame.height !== regression[3]) frame.height = regression[3];
+        mode = next;
       };
       window.movePhone = () => {
         moved = !moved;
@@ -199,6 +250,196 @@ const server = http.createServer((req, res) => {
       await page.evaluate(() => navigator.mediaDevices.getUserMedia.toString()),
     );
     console.log("Loading scanner");
+    if (process.env.REGRESSION_FLOW === "1") {
+      await page.evaluate(() => window.regressionFrame("card", 0));
+      await page.getByRole("button", { name: "Scan with camera" }).click();
+      await page.getByRole("button", { name: "Start camera" }).click();
+      const progress = setInterval(
+        async () =>
+          console.log(
+            "REGRESSION STATUS",
+            await page
+              .locator("#scan-status")
+              .textContent()
+              .catch(() => ""),
+          ),
+        2000,
+      );
+      const total = () =>
+        page.evaluate(
+          () =>
+            JSON.parse(
+              localStorage.getItem("chaos-sort-v1"),
+            )?.locations?.reduce(
+              (n, l) => n + l.cards.reduce((n, c) => n + c.quantity, 0),
+              0,
+            ) || 0,
+        );
+      try {
+        await page.waitForFunction(
+          () =>
+            JSON.parse(
+              localStorage.getItem("chaos-sort-v1"),
+            )?.locations?.[0]?.cards?.some(
+              (c) => c.id === "c3e84b42-5423-4d4d-b8fc-cfbb2c53a4ca",
+            ),
+          null,
+          { timeout: 60000 },
+        );
+        console.log(
+          "PASS actual Forest screenshot automatically saved as HOB #193",
+          await page.locator("#scan-ocr").textContent(),
+        );
+        await page.waitForTimeout(2500);
+        if ((await total()) !== 1)
+          throw Error("Held Forest counted more than once");
+        await page.evaluate(() => window.regressionFrame("partial", 0));
+        await page.waitForTimeout(1500);
+        await page.evaluate(() => window.regressionFrame("card", 0));
+        await page.waitForTimeout(2500);
+        if ((await total()) !== 1)
+          throw Error("Partial Forest release counted twice");
+        await page.evaluate(() => window.regressionFrame("empty", 0));
+        await page.waitForFunction(
+          () =>
+            document
+              .querySelector("#scan-status")
+              .textContent.startsWith("Ready"),
+          null,
+          { timeout: 5000 },
+        );
+        await page.getByRole("radio", { name: "Foil", exact: true }).check();
+        await page.evaluate(() => window.regressionFrame("card", 0));
+        await page.waitForFunction(
+          () =>
+            JSON.parse(
+              localStorage.getItem("chaos-sort-v1"),
+            ).locations[0].cards.reduce((n, c) => n + c.quantity, 0) === 2,
+          null,
+          { timeout: 30000 },
+        );
+        const saved = await page.evaluate(
+          () =>
+            JSON.parse(localStorage.getItem("chaos-sort-v1")).locations[0]
+              .cards,
+        );
+        if (
+          saved.length !== 2 ||
+          !saved.some((c) => c.foil === "foil") ||
+          !saved.every(
+            (c) =>
+              c.id === "c3e84b42-5423-4d4d-b8fc-cfbb2c53a4ca" &&
+              c.condition === "near_mint",
+          )
+        )
+          throw Error("Forest reentry finish/printing mismatch");
+        console.log(
+          "PASS Forest duplicate re-entry, partial removal, NM, foil toggle",
+        );
+        await page.screenshot({ path: "/tmp/forest-regression-saved.png" });
+        await page.getByRole("button", { name: "Close", exact: true }).click();
+      } finally {
+        clearInterval(progress);
+      }
+      return;
+    }
+    if (process.env.DETECTION_ONLY === "1") {
+      for (let index = 0; index < regressions.length; index++) {
+        const result = await page.evaluate(async (index) => {
+          const { cv, OCR } = await CardVision.load();
+          const image = new Image();
+          image.src = "/regression-" + index;
+          await image.decode();
+          const frame = document.createElement("canvas");
+          const crop = index === 0 ? [0, 270, 707, 810] : [532, 751, 256, 456];
+          frame.width = crop[2];
+          frame.height = crop[3];
+          frame.videoWidth = frame.width;
+          frame.videoHeight = frame.height;
+          frame
+            .getContext("2d")
+            .drawImage(image, ...crop, 0, 0, frame.width, frame.height);
+          const vision = CardVision.create(cv);
+          const card = vision.capture(frame);
+          let text = "",
+            match = {},
+            montageImage = "";
+          if (card) {
+            if (!window.regressionWorker) {
+              window.regressionWorker = await OCR.createWorker("eng", 1, {
+                cacheMethod: "none",
+                workerPath:
+                  "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js",
+                corePath:
+                  "https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0",
+                langPath:
+                  "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int",
+              });
+              await window.regressionWorker.setParameters({
+                tessedit_pageseg_mode: "11",
+              });
+            }
+            text = (
+              await window.regressionWorker.recognize(
+                CameraScan.prepareText(card),
+              )
+            ).data.text;
+            if (!CameraScan.readPrinting(text)) {
+              text +=
+                "\n" +
+                (
+                  await window.regressionWorker.recognize(
+                    CameraScan.prepareText(card, undefined, true),
+                  )
+                ).data.text;
+            }
+            const reader = ScanLookup.reader(ScanLookup.create(), CameraScan);
+            match = await reader.resolve(text, undefined, { exactOnly: true });
+            if (!match.card) {
+              text +=
+                "\n" +
+                (await window.regressionWorker.recognize(card)).data.text;
+              match = await reader.resolve(text, undefined, {
+                exactOnly: true,
+              });
+            }
+            montageImage = CameraScan.prepareText(card).toDataURL();
+          }
+          const result = {
+            detected: !!card,
+            text,
+            printing: CameraScan.readPrinting(text),
+            matchedId: match.card?.id,
+            titleMatches: CameraScan.matchesTitle(text, {
+              name: index === 0 ? "Forest" : "Mountain",
+            }),
+            source: frame.toDataURL(),
+            card: card?.toDataURL(),
+            montage: montageImage,
+          };
+          vision.dispose();
+          return result;
+        }, index);
+        for (const key of ["source", "card", "montage"])
+          if (result[key]) {
+            fs.writeFileSync(
+              "/tmp/regression-" + index + "-" + key + ".png",
+              Buffer.from(result[key].split(",")[1], "base64"),
+            );
+            delete result[key];
+          }
+        console.log("REGRESSION", index, JSON.stringify(result));
+        if (
+          !result.detected ||
+          !result.titleMatches ||
+          (index === 0 &&
+            result.matchedId !== "c3e84b42-5423-4d4d-b8fc-cfbb2c53a4ca")
+        )
+          throw Error("Screenshot recognition regression failed");
+      }
+      await page.evaluate(() => window.regressionWorker?.terminate());
+      return;
+    }
     if (process.env.FLOW_ONLY !== "1") {
       if (process.env.AUDIT_DIAG === "1") {
         console.log(
@@ -569,6 +810,10 @@ const server = http.createServer((req, res) => {
             0,
           ),
         );
+      if (process.env.QUICK_FLOW === "1") {
+        await page.getByRole("button", { name: "Close", exact: true }).click();
+        return;
+      }
       await page.getByRole("button", { name: "Close", exact: true }).click();
       function holdNext() {
         let signal, release;

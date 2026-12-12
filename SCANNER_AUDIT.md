@@ -1,5 +1,17 @@
 # Camera scanner audit
 
+## Sleeved Forest regression
+
+The full-screen version still failed to detect the supplied Forest (HOB #193). This was reproduced from its actual camera screenshot, rather than the two previously passing card photos. The detector merged sleeve reflections, the border and wood grain into a concave contour and rejected it before OCR ran.
+
+Clean quadrilaterals now retain the original path; a convex hull recovers the outside of broken contours. A cleaned title strip supplements the original crop, avoiding border lines that confused OCR. A small region below the outline retains a footer when the detected contour ends at an inner frame. Footer parsing handles the observed EN/IN confusion and avoids parsing a title such as Mountain as a set code.
+
+The fallback also had a priority bug: appending the bad initial footer after a clearer full-card read overwrote the correct set code. Readings now preserve the title first and let the later footer correct the initial one. A failed exact lookup goes to OCR fallback before searching every printing of a basic land. A clear, unique printing can still be saved on the initial reading.
+
+The Forest screenshot was replayed through the real video/OCR/lookup/save workflow and automatically stored with Scryfall ID `c3e84b42-5423-4d4d-b8fc-cfbb2c53a4ca`, HOB #193. Holding it and partial removal did not add duplicates; full removal and re-entry added the foil copy correctly, with Near Mint condition. The earlier low-resolution Mountain screenshot now reaches name recognition, but its tiny collector footer has not been verified automatically. This does not establish recognition on the physical phone or all card layouts.
+
+The original two card photos, finish correction, undo, removal/re-entry and the recovery checks were also replayed. The unit suite now has 21 passing tests. Timing samples elsewhere in this document describe the earlier audit and are not a speed guarantee for this fallback case.
+
 Scope: the continuous camera workflow, printing lookup, duplicate protection, finish controls, scanner saves and Safari/WebKit recovery. Existing CSV, voice entry and optional manual cloud sync are outside this audit. No collection migration or deletion is needed.
 
 The subsequent full-screen update replaces the scrolling modal with a viewport-sized scanner. It removes the condition dropdown and etched option, uses Near Mint for every scan, and shows a small NM chip. Cover scaling fills the preview; detection, OCR and removal tracking use that same visible crop. Compact controls remain on screen in portrait and landscape.

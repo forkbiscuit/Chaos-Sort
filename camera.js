@@ -18,19 +18,19 @@ const CameraScan = (() => {
       codeLine = -1;
     for (let i = 0; i < lines.length; i++) {
       const code = lines[i].match(
-        /\b([A-Z0-9]{3,6})\s*[•·★*+#.:|—-]?\s*(EN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT)\b/,
+        /\b([A-Z0-9]{3,6})(?:\s*[•·★*+#.:|«»—-]\s*|\s+)(EN|IN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT)\b/,
       );
-      const split = lines[i].match(/^([A-Z0-9]{3,6})\s*[•·★*+#.:|—-]?$/);
+      const split = lines[i].match(/^([A-Z0-9]{3,6})\s*[•·★*+#.:|«»—-]?$/);
       const next = lines[i + 1]?.match(
-        /^(EN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT)\b/,
+        /^(EN|IN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT)\b/,
       );
       if (code) {
         set = code[1].toLowerCase();
-        language = code[2].toLowerCase();
+        language = code[2] === "IN" ? "en" : code[2].toLowerCase();
         codeLine = i;
       } else if (split && next) {
         set = split[1].toLowerCase();
-        language = next[1].toLowerCase();
+        language = next[1] === "IN" ? "en" : next[1].toLowerCase();
         codeLine = i;
       }
       const number = lines[i].match(
@@ -164,16 +164,107 @@ const CameraScan = (() => {
         : 0;
   }
 
-  function prepareText(card, canvas = document.createElement("canvas")) {
+  function prepareText(
+    card,
+    canvas = document.createElement("canvas"),
+    extended = false,
+  ) {
     canvas.width = 900;
-    canvas.height = 380;
+    canvas.height = extended ? 700 : 520;
     const context = canvas.getContext("2d");
     context.fillStyle = "white";
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(card, 45, 46, 610, 57, 0, 0, 900, 100);
+    function strip(
+      x,
+      y,
+      width,
+      height,
+      targetY,
+      targetWidth,
+      targetHeight,
+      clean = true,
+    ) {
+      const crop = document.createElement("canvas");
+      crop.width = targetWidth;
+      crop.height = targetHeight;
+      const ctx = crop.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(card, x, y, width, height, 0, 0, targetWidth, targetHeight);
+      if (!clean) {
+        context.drawImage(crop, 20, targetY);
+        return;
+      }
+      const pixels = ctx.getImageData(0, 0, targetWidth, targetHeight);
+      const histogram = new Array(256).fill(0),
+        gray = [];
+      for (let i = 0; i < pixels.data.length; i += 4) {
+        const value = Math.round(
+          pixels.data[i] * 0.299 +
+            pixels.data[i + 1] * 0.587 +
+            pixels.data[i + 2] * 0.114,
+        );
+        gray.push(value);
+        histogram[value]++;
+      }
+      const total = gray.length,
+        sum = histogram.reduce((n, count, value) => n + count * value, 0);
+      let count = 0,
+        partial = 0,
+        best = -1,
+        threshold = 127;
+      for (let value = 0; value < 255; value++) {
+        count += histogram[value];
+        partial += histogram[value] * value;
+        if (!count || count === total) continue;
+        const difference = partial / count - (sum - partial) / (total - count);
+        const variance = count * (total - count) * difference * difference;
+        if (variance > best) {
+          best = variance;
+          threshold = value;
+        }
+      }
+      const invert =
+        gray.filter((value) => value <= threshold).length > total / 2;
+      for (let i = 0; i < gray.length; i++) {
+        const white = gray[i] > threshold !== invert;
+        pixels.data[i * 4] =
+          pixels.data[i * 4 + 1] =
+          pixels.data[i * 4 + 2] =
+            white ? 255 : 0;
+        pixels.data[i * 4 + 3] = 255;
+      }
+      // Rules and frame lines crossing the strip are not letters.
+      for (let row = 0; row < targetHeight; row++) {
+        let longest = 0,
+          run = 0;
+        for (let col = 0; col < targetWidth; col++) {
+          run = pixels.data[(row * targetWidth + col) * 4] === 0 ? run + 1 : 0;
+          longest = Math.max(longest, run);
+        }
+        if (longest > targetWidth * 0.65)
+          for (let col = 0; col < targetWidth; col++) {
+            const i = (row * targetWidth + col) * 4;
+            pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = 255;
+          }
+      }
+      ctx.putImageData(pixels, 0, 0);
+      context.drawImage(crop, 20, targetY);
+    }
+    strip(35, 40, 600, 44, 145, 860, 70);
     // Isolate and enlarge the collector information. Copyright dates and rules
     // text otherwise get interleaved with the collector number by the OCR engine.
-    context.drawImage(card, 15, 905, 330, 70, 0, 160, 900, 190);
+    if (extended)
+      strip(
+        5,
+        980,
+        360,
+        Math.min(140, card.height - 980),
+        300,
+        860,
+        335,
+        false,
+      );
+    else context.drawImage(card, 15, 905, 330, 70, 0, 300, 900, 190);
     return canvas;
   }
 

@@ -111,7 +111,7 @@ const CardVision = (() => {
     const full = document.createElement("canvas");
     const fullContext = full.getContext("2d");
     card.width = 700;
-    card.height = 980;
+    card.height = 1120;
     const sample = document.createElement("canvas");
     sample.width = 32;
     sample.height = 48;
@@ -154,7 +154,7 @@ const CardVision = (() => {
         cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0);
         // Camera noise and reflections can break a thin edge. Also look for the
         // solid dark border, which remains a closed outline in those frames.
-        for (const method of ["edges", "adaptive-dark", "dark-border"]) {
+        for (const method of ["edges", "dark-border", "adaptive-dark"]) {
           if (method === "edges") cv.Canny(gray, edges, 25, 75);
           else if (method === "adaptive-dark")
             cv.threshold(
@@ -164,7 +164,7 @@ const CardVision = (() => {
               255,
               cv.THRESH_BINARY_INV | cv.THRESH_OTSU,
             );
-          else cv.threshold(gray, edges, 85, 255, cv.THRESH_BINARY_INV);
+          else cv.threshold(gray, edges, 60, 255, cv.THRESH_BINARY_INV);
           cv.morphologyEx(edges, edges, cv.MORPH_CLOSE, kernel);
           cv.findContours(
             edges,
@@ -175,7 +175,8 @@ const CardVision = (() => {
           );
           for (let index = 0; index < contours.size(); index++) {
             const contour = contours.get(index),
-              polygon = new cv.Mat();
+              polygon = new cv.Mat(),
+              hull = new cv.Mat();
             try {
               const area = cv.contourArea(contour);
               if (area < frame.width * frame.height * 0.025) continue;
@@ -185,6 +186,17 @@ const CardVision = (() => {
                 cv.arcLength(contour, true) * 0.035,
                 true,
               );
+              // Preserve clean outlines. Reflections can also open a border
+              // into a long concave contour; only then recover its outside edge.
+              if (polygon.rows !== 4 || !cv.isContourConvex(polygon)) {
+                cv.convexHull(contour, hull);
+                cv.approxPolyDP(
+                  hull,
+                  polygon,
+                  cv.arcLength(hull, true) * 0.035,
+                  true,
+                );
+              }
               if (polygon.rows !== 4 || !cv.isContourConvex(polygon)) continue;
               const points = [];
               for (let i = 0; i < 8; i += 2)
@@ -219,6 +231,7 @@ const CardVision = (() => {
             } finally {
               contour.delete();
               polygon.delete();
+              hull.delete();
             }
           }
           if (best) break;
@@ -272,7 +285,10 @@ const CardVision = (() => {
             original,
             output,
             transform,
-            new cv.Size(700, 980),
+            // Keep a small region beyond the outline. On borderless cards or
+            // reflective sleeves, the closed contour may end at the text box
+            // while the printed collector footer lies just underneath it.
+            new cv.Size(700, 1120),
           );
           cv.imshow(card, output);
         } finally {

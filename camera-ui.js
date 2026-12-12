@@ -337,11 +337,29 @@ function scanCamera() {
       say("Reading card…", task);
       let text = (await ocr(CameraScan.prepareText(task.image))).data.text;
       if (!jobAlive(task)) return;
-      let result = await reader.resolve(text, task.abort.signal);
+      let result = await reader.resolve(text, task.abort.signal, {
+        deferOnMiss: true,
+      });
       if (!jobAlive(task)) return;
-      if (!result.card && !result.name) {
+      if (
+        !result.card &&
+        !CameraScan.readPrinting(text) &&
+        task.image.height > 980
+      ) {
+        say("Reading the collector footer…", task);
+        text +=
+          "\n" +
+          (await ocr(CameraScan.prepareText(task.image, undefined, true))).data
+            .text;
+        if (!jobAlive(task)) return;
+        result = await reader.resolve(text, task.abort.signal, {
+          exactOnly: true,
+        });
+        if (!jobAlive(task)) return;
+      }
+      if (!result.card) {
         say("Trying a full-card reading…", task);
-        text = (await ocr(task.image)).data.text + "\n" + text;
+        text += "\n" + (await ocr(task.image)).data.text;
         if (!jobAlive(task)) return;
         result = await reader.resolve(text, task.abort.signal);
       }
@@ -427,7 +445,15 @@ function scanCamera() {
           cancelReading();
           current = null;
         }
-        if (!busy) say("Ready for the next card.");
+        if (!busy) {
+          say(
+            history.length
+              ? "Ready for the next card."
+              : "Looking for a card. Keep its full border inside the camera view.",
+          );
+          element("scan-reading").textContent =
+            "Camera is running. No complete card outline detected yet.";
+        }
         return;
       }
       const sample = CameraScan.sampleCard(image);

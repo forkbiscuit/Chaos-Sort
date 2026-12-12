@@ -46,6 +46,20 @@ test("tolerates small title OCR mistakes without matching unrelated cards", () =
   assert.ok(!scanner.matchesTitle("Arcane Signet", { name: "Sol Ring" }));
 });
 
+test("recognises the Forest footer's EN/IN OCR confusion without treating Mountain as a set code", () => {
+  assert.deepEqual(
+    scanner.readPrinting("| Forest\nL 0193\nHOB + IN Kamila Stutenberg"),
+    ["hob", "193", "en"],
+  );
+  assert.equal(scanner.readFooter("Mountain").set, "");
+  assert.deepEqual(scanner.readPrinting("Forest\nL 0193\nMOB « IN Kamila"), [
+    "mob",
+    "193",
+    "en",
+  ]);
+  assert.equal(scanner.readFooter("Kraken").set, "");
+});
+
 test("reads printing details from noisy phone photographs", () => {
   const vanguard = "Jawnstrike Vanguard\npo——\nVU 0010\nEOE *EN ARIF Winva";
   const vault = "Memorial Vault\n————EEEEE\nR 0145\nEOE + EN Nw lwvitr CHARRD";

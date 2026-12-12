@@ -67,3 +67,59 @@ test("ambiguous printing choices require manual verification", async () => {
   assert.equal(result.card, undefined);
   assert.equal(result.choices.length, 2);
 });
+
+test("defers fuzzy and reprint searches until fallback OCR has read the footer", async () => {
+  const requests = [];
+  const reader = Lookup.reader(
+    {
+      get: async (target) => {
+        requests.push(target);
+        return card;
+      },
+    },
+    parser,
+  );
+  const result = await reader.resolve("Memorial Vault", undefined, {
+    exactOnly: true,
+  });
+  assert.equal(result.card, undefined);
+  assert.equal(requests.length, 0);
+});
+
+test("uses a unique verified printing quickly when only its collector number is unreadable", async () => {
+  const reader = Lookup.reader(
+    {
+      get: async (target) =>
+        target.includes("/named?") ? card : { data: [card], has_more: false },
+    },
+    parser,
+  );
+  assert.equal(
+    (
+      await reader.resolve("Memorial Vault\nEOE EN", undefined, {
+        deferOnMiss: true,
+      })
+    ).card.id,
+    "vault",
+  );
+});
+
+test("an invalid exact printing proceeds to OCR fallback instead of searching all basic-land reprints", async () => {
+  const requests = [];
+  const reader = Lookup.reader(
+    {
+      get: async (target) => {
+        requests.push(target);
+        return null;
+      },
+    },
+    parser,
+  );
+  assert.deepEqual(
+    await reader.resolve("Forest\nL 0193\nMOB IN", undefined, {
+      deferOnMiss: true,
+    }),
+    {},
+  );
+  assert.equal(requests.length, 1);
+});

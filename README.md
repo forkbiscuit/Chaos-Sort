@@ -26,6 +26,8 @@ The scanner follows the saved card's image features while it leaves the frame, r
 
 See [SCANNER_AUDIT.md](SCANNER_AUDIT.md) for the issues addressed, test coverage and measured replay timings.
 
+Sleeve reflections can break an otherwise clear border. The detector preserves clean outlines and recovers the outside of broken, concave outlines. OCR receives both the original title and a cleaned title strip, then re-reads the collector area or full card if a printing cannot be verified. A later successful reading takes precedence over an earlier bad footer. **Looking for a card** means the camera is running but an outline has not been found; it does not imply that the card was read.
+
 ## Private cross-device sync (optional)
 
 The first draft uses local browser storage until you configure a Supabase project. To enable manual cloud sync:
@@ -48,3 +50,9 @@ node scanner-browser-check.cjs /path/to/dawnstrike.jpeg /path/to/memorial.jpeg
 ```
 
 The runner uses real OCR and Scryfall metadata, feeds the photos through a canvas video stream in WebKit, deliberately blocks artwork, and exercises a 30-card bag plus recovery cases. It requires `curl` and internet access; downloaded public test resources are cached under `/tmp/chaos-photo-resources`. Set `FLOW_CARD_LIMIT=3` for a shorter recovery-focused run. Replay timings measure the execution machine, not a physical iPhone's autofocus or CPU.
+
+The sleeved Forest (HOB #193) regression uses its original screenshot as the third argument. `REGRESSION_FLOW=1` verifies automatic saving, holding, partial removal, full removal/re-entry, NM and both finishes. `DETECTION_ONLY=1` checks detection and OCR directly; the optional fourth argument is the earlier low-resolution Mountain screenshot. These historical screenshot crops are fixed test inputs; personal images are not committed.
+
+```sh
+REGRESSION_FLOW=1 node scanner-browser-check.cjs /path/to/dawnstrike.jpeg /path/to/memorial.jpeg /path/to/forest-screenshot.webp
+```

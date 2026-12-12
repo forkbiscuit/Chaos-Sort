@@ -99,7 +99,7 @@ const ScanLookup = (() => {
         ? filtered
         : pages(card.prints_search_uri);
     }
-    async function resolve(text, signal) {
+    async function resolve(text, signal, options = {}) {
       const footer = parser.readFooter(text),
         printing = parser.readPrinting(text);
       if (printing) {
@@ -110,7 +110,9 @@ const ScanLookup = (() => {
         );
         if (card?.games.includes("paper") && parser.matchesTitle(text, card))
           return { card };
+        if (options.deferOnMiss) return {};
       }
+      if (options.exactOnly) return {};
       const names = text
         .split("\n")
         .map((line) => line.trim())
@@ -126,6 +128,12 @@ const ScanLookup = (() => {
           signal,
         );
         if (!card || !parser.matchesTitle(text, card)) continue;
+        if (
+          options.deferOnMiss &&
+          card.type_line?.includes("Basic Land") &&
+          !footer.set
+        )
+          return {};
         const choices = await printings(card, footer, signal);
         const match = parser.choosePrinting(text, choices);
         return match ? { card: match } : { name: card.name, choices };
