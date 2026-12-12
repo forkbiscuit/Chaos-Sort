@@ -35,7 +35,7 @@ test('requires evidence that distinguishes the printing', () => {
   assert.equal(scanner.choosePrinting('Sol Ring\nU 0396\nCMM EN', cards)?.id, 'a');
   assert.equal(scanner.choosePrinting('Sol Ring\n339/361 U', cards)?.id, 'c');
   const starter = {...first,id:'starter',set:'clb',collector_number:'871'};
-  assert.equal(scanner.choosePrinting('Sol Ring\n87\nCLB EN', [...cards,starter])?.id, 'starter');
+  assert.equal(scanner.choosePrinting('Sol Ring\n87\nCLB EN', [...cards,starter]), null);
   assert.equal(scanner.choosePrinting('Sol Ring\n87\nCLB EN', [...cards,starter,{...starter,id:'other',collector_number:'872'}]), null);
 });
 

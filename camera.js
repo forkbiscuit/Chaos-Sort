@@ -60,11 +60,7 @@ const CameraScan = (() => {
     if (footer.set) candidates = candidates.filter(card => card.set === footer.set);
     if (footer.numbers.length) {
       const exact = candidates.filter(card => footer.numbers.includes(collector(card.collector_number)));
-      if (exact.length) candidates = exact;
-      else if (footer.set) {
-        // OCR can lose a narrow final digit. The caller also verifies the artwork.
-        candidates = candidates.filter(card => footer.numbers.some(number => number.length >= 2 && collector(card.collector_number).length === number.length + 1 && collector(card.collector_number).startsWith(number)));
-      } else candidates = [];
+      candidates = exact;
     }
     if (!footer.set && !footer.numbers.length && printings.length > 1) return null;
     return candidates.length === 1 ? candidates[0] : null;
@@ -158,6 +154,7 @@ function scanCamera() {
     <p id="scan-status" role="status">Point the camera at an upright card. Cards are added automatically.</p>
     <div class="toolbar"><button id="scan-start" class="primary">Start camera</button><button id="scan-stop" hidden>Stop camera</button><button id="scan-undo" disabled>Undo last scan</button></div>
     <div id="scan-last" class="scan-last" aria-live="polite"></div>
+    <details><summary>Recognition details</summary><p id="scan-reading" class="muted">Waiting for a card.</p><pre id="scan-ocr" style="white-space:pre-wrap;font-size:12px"></pre></details>
     <div id="scan-unresolved" hidden><p id="scan-unresolved-name"></p><button id="scan-choose">Choose printing</button><div id="scan-printings" hidden><label for="scan-printing">Printing</label><select id="scan-printing"></select><button id="scan-add-printing" class="primary">Add this printing</button></div></div>
   `);
 
@@ -239,12 +236,12 @@ function scanCamera() {
     return printings;
   }
 
-  async function recognise(text, captured, token) {
+  async function recognise(text, token) {
     const printing = CameraScan.readPrinting(text);
     if (printing) {
       const card = await getCard('https://api.scryfall.com/cards/' + printing.map(encodeURIComponent).join('/'));
       if (token !== generation) return null;
-      if (card?.games.includes('paper') && (CameraScan.matchesTitle(text, card) || await CardVision.matchesArtwork(captured, card))) return card;
+      if (card?.games.includes('paper') && CameraScan.matchesTitle(text, card)) return card;
     }
     const names = text.split('\n').map(line => line.trim()).filter(line => /[a-z]{3}/i.test(line) && line.length >= 5 && line.length < 70).slice(0, 2);
     for (const name of names) {
@@ -254,11 +251,11 @@ function scanCamera() {
       const printings = await printingsFor(card);
       if (token !== generation) return null;
       const match = CameraScan.choosePrinting(text, printings);
-      if (match && await CardVision.matchesArtwork(captured, match)) return match;
+      if (match) return match;
       unresolved = {card, printings};
       $('#scan-unresolved-name').textContent = card.name + ' recognised. Hold the bottom edge in focus to identify the printing.';
       $('#scan-unresolved').hidden = false;
-      status.textContent = 'Reading the set and collector number…';
+      status.textContent = card.name + ' recognised. Reading the printing…';
       return null;
     }
     return null;
@@ -357,11 +354,26 @@ function scanCamera() {
       status.textContent = 'Reading card…';
       const {data: result} = await worker.recognize(CameraScan.prepareText(cardImage, textImage));
       if (token !== generation) return;
-      const card = await recognise(result.text, cardImage, token);
+      unresolved = null;
+      $('#scan-unresolved').hidden = true;
+      let text = result.text;
+      let card = await recognise(text, token);
       if (token !== generation) return;
+      if (!card && !unresolved) {
+        // Try the entire rectified card when a tight title crop misses letters.
+        status.textContent = 'Trying a full-card reading…';
+        const alternate = await worker.recognize(cardImage);
+        if (token !== generation) return;
+        text = alternate.data.text + '\n' + result.text;
+        card = await recognise(text, token);
+      }
+      if (token !== generation) return;
+      $('#scan-ocr').textContent = text.trim() || 'No readable text detected.';
+      const footer = CameraScan.readFooter(text);
+      $('#scan-reading').textContent = `Card detected. Set: ${footer.set || 'unreadable'}. Number: ${footer.numbers.join(', ') || 'unreadable'}.`;
       if (!card) {
         evidence = '';
-        if (!unresolved) status.textContent = 'Move the card closer and avoid glare on the name and bottom edge.';
+        if (!unresolved) status.textContent = 'Card detected, but its name is unreadable. Hold steady and reduce glare. Recognition details show the text read.';
         return;
       }
       if (evidence === card.id) save(card);
