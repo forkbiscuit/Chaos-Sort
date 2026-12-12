@@ -16,6 +16,15 @@ test('tolerates small title OCR mistakes without matching unrelated cards', () =
   assert.ok(!scanner.matchesTitle('Arcane Signet', {name:'Sol Ring'}));
 });
 
+test('reads printing details from noisy phone photographs', () => {
+  const vanguard = 'Jawnstrike Vanguard\npo——\nVU 0010\nEOE *EN ARIF Winva';
+  const vault = 'Memorial Vault\n————EEEEE\nR 0145\nEOE + EN Nw lwvitr CHARRD';
+  assert.deepEqual(scanner.readPrinting(vanguard), ['eoe','10','en']);
+  assert.deepEqual(scanner.readPrinting(vault), ['eoe','145','en']);
+  assert.ok(scanner.matchesTitle(vanguard, {name:'Dawnstrike Vanguard'}));
+  assert.ok(scanner.matchesTitle(vault, {name:'Memorial Vault'}));
+});
+
 test('requires evidence that distinguishes the printing', () => {
   const first = {id:'a',name:'Sol Ring',set:'cmm',collector_number:'396',lang:'en',games:['paper']};
   const variant = {...first,id:'b',collector_number:'672'};

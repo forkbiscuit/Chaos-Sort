@@ -7,12 +7,12 @@ const CameraScan = (() => {
     const readings = [];
     let set = '', language = '', codeLine = -1;
     for (let i = 0; i < lines.length; i++) {
-      const code = lines[i].match(/\b([A-Z0-9]{3,6})\s*[•·★*+.:|—-]?\s*(EN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT)\b/);
-      const split = lines[i].match(/^([A-Z0-9]{3,6})\s*[•·★*+.:|—-]?$/);
+      const code = lines[i].match(/\b([A-Z0-9]{3,6})\s*[•·★*+#.:|—-]?\s*(EN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT)\b/);
+      const split = lines[i].match(/^([A-Z0-9]{3,6})\s*[•·★*+#.:|—-]?$/);
       const next = lines[i + 1]?.match(/^(EN|FR|DE|IT|ES|PT|JA|KO|RU|ZHS|ZHT)\b/);
       if (code) { set = code[1].toLowerCase(); language = code[2].toLowerCase(); codeLine = i; }
       else if (split && next) { set = split[1].toLowerCase(); language = next[1].toLowerCase(); codeLine = i; }
-      const number = lines[i].match(/^(?:[CMRULPST]\s*)?([0-9OIL|]{2,5}[A-Z]?)\s*(?:\/\s*\d{2,5})?\b/);
+      const number = lines[i].match(/^(?:[CMRULPST]\s*|[A-Z]{1,3}\s+)?([0-9OIL|]{2,5}[A-Z]?)\s*(?:\/\s*\d{2,5})?\b/);
       if (number && /\d/.test(number[1])) {
         const digits = number[1].replace(/O/g, '0').replace(/[IL|]/g, '1');
         if (!/^(19|20)\d{2}$/.test(digits)) readings.push({number:collector(digits),line:i});
@@ -92,7 +92,20 @@ const CameraScan = (() => {
     return true;
   }
 
-  return { readFooter, readPrinting, matchesTitle, choosePrinting, frameIsEmpty };
+  function prepareText(card, canvas = document.createElement('canvas')) {
+    canvas.width = 1100;
+    canvas.height = 520;
+    const context = canvas.getContext('2d');
+    context.fillStyle = 'white';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(card, 45, 46, 610, 57, 0, 0, 1100, 145);
+    // Isolate and enlarge the collector information. Copyright dates and rules
+    // text otherwise get interleaved with the collector number by the OCR engine.
+    context.drawImage(card, 15, 905, 330, 70, 0, 265, 1100, 230);
+    return canvas;
+  }
+
+  return { readFooter, readPrinting, matchesTitle, choosePrinting, frameIsEmpty, prepareText };
 })();
 
 if (typeof module !== 'undefined') module.exports = CameraScan;
@@ -126,7 +139,6 @@ function scanCamera() {
   const sampler = sample.getContext('2d', {willReadFrequently:true});
   const textImage = document.createElement('canvas');
   textImage.width = 1100; textImage.height = 520;
-  const textContext = textImage.getContext('2d');
   const history = [], cache = new Map();
   let stream, worker, vision, timer, noticeTimer, audio, wakeLock;
   let generation = 0, baseline = null, previousFrame = null, clearFrames = 0, locked = false;
@@ -170,14 +182,6 @@ function scanCamera() {
 
   function sameBackground(a, b) {
     return CameraScan.frameIsEmpty(a, b, sample.width, sample.height);
-  }
-
-  function prepareText(card) {
-    textContext.fillStyle = 'white';
-    textContext.fillRect(0, 0, textImage.width, textImage.height);
-    textContext.drawImage(card, 45, 46, 610, 57, 0, 0, 1100, 145);
-    textContext.drawImage(card, 0, 845, 700, 135, 0, 265, 1100, 230);
-    return textImage;
   }
 
   async function getCard(url) {
@@ -349,7 +353,7 @@ function scanCamera() {
       }
       if (manualPrintings.length) return;
       status.textContent = 'Reading card…';
-      const {data: result} = await worker.recognize(prepareText(cardImage));
+      const {data: result} = await worker.recognize(CameraScan.prepareText(cardImage, textImage));
       if (token !== generation) return;
       const card = await recognise(result.text, cardImage, token);
       if (token !== generation) return;

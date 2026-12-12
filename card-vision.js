@@ -54,33 +54,41 @@ const CardVision = (() => {
       const source = cv.imread(frame);
       const gray = new cv.Mat(), edges = new cv.Mat();
       const contours = new cv.MatVector(), hierarchy = new cv.Mat();
+      const kernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(5, 5));
       let best = null;
       try {
         cv.cvtColor(source, gray, cv.COLOR_RGBA2GRAY);
         cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0);
-        cv.Canny(gray, edges, 30, 100);
-        cv.findContours(edges, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
-        for (let index = 0; index < contours.size(); index++) {
-          const contour = contours.get(index), polygon = new cv.Mat();
-          try {
-            const area = cv.contourArea(contour);
-            if (area < frame.width * frame.height * .025) continue;
-            cv.approxPolyDP(contour, polygon, cv.arcLength(contour, true) * .025, true);
-            if (polygon.rows !== 4 || !cv.isContourConvex(polygon)) continue;
-            const points = [];
-            for (let i = 0; i < 8; i += 2) points.push({ x: polygon.data32S[i], y: polygon.data32S[i + 1] });
-            const ordered = corners(points);
-            if (new Set(ordered).size !== 4) continue;
-            const length = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-            const width = (length(ordered[0], ordered[1]) + length(ordered[3], ordered[2])) / 2;
-            const height = (length(ordered[0], ordered[3]) + length(ordered[1], ordered[2])) / 2;
-            const ratio = width / height;
-            if (ratio < .52 || ratio > .83) continue;
-            if (points.some(point => point.x < 3 || point.y < 3 || point.x > frame.width - 4 || point.y > frame.height - 4)) continue;
-            if (!best || area > best.area) best = { points: ordered, area };
-          } finally {
-            contour.delete();
-            polygon.delete();
+        // Camera noise and reflections can break a thin edge. Also look for the
+        // solid dark border, which remains a closed outline in those frames.
+        for (const method of ['edges', 'adaptive-dark', 'dark-border']) {
+          if (method === 'edges') cv.Canny(gray, edges, 25, 75);
+          else if (method === 'adaptive-dark') cv.threshold(gray, edges, 0, 255, cv.THRESH_BINARY_INV | cv.THRESH_OTSU);
+          else cv.threshold(gray, edges, 85, 255, cv.THRESH_BINARY_INV);
+          cv.morphologyEx(edges, edges, cv.MORPH_CLOSE, kernel);
+          cv.findContours(edges, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
+          for (let index = 0; index < contours.size(); index++) {
+            const contour = contours.get(index), polygon = new cv.Mat();
+            try {
+              const area = cv.contourArea(contour);
+              if (area < frame.width * frame.height * .025) continue;
+              cv.approxPolyDP(contour, polygon, cv.arcLength(contour, true) * .035, true);
+              if (polygon.rows !== 4 || !cv.isContourConvex(polygon)) continue;
+              const points = [];
+              for (let i = 0; i < 8; i += 2) points.push({ x: polygon.data32S[i], y: polygon.data32S[i + 1] });
+              const ordered = corners(points);
+              if (new Set(ordered).size !== 4) continue;
+              const length = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+              const width = (length(ordered[0], ordered[1]) + length(ordered[3], ordered[2])) / 2;
+              const height = (length(ordered[0], ordered[3]) + length(ordered[1], ordered[2])) / 2;
+              const ratio = width / height;
+              if (ratio < .52 || ratio > .83) continue;
+              if (points.some(point => point.x < 3 || point.y < 3 || point.x > frame.width - 4 || point.y > frame.height - 4)) continue;
+              if (!best || area > best.area) best = { points: ordered, area };
+            } finally {
+              contour.delete();
+              polygon.delete();
+            }
           }
         }
         if (!best) return null;
@@ -100,7 +108,7 @@ const CardVision = (() => {
         }
         return card;
       } finally {
-        source.delete(); gray.delete(); edges.delete(); contours.delete(); hierarchy.delete();
+        source.delete(); gray.delete(); edges.delete(); contours.delete(); hierarchy.delete(); kernel.delete();
       }
     }
 
