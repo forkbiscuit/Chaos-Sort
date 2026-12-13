@@ -481,7 +481,7 @@ async function run(name, test, seed = base(), options = {}) {
         await nav(page, "storage");
         await page.locator(".bag").first().click();
         assert.equal(
-          await page.locator("h1").textContent(),
+          await page.locator("#view h1").textContent(),
           "<img data-injected src=x>",
         );
         assert.equal(await page.locator("img[data-injected]").count(), 0);
@@ -832,7 +832,7 @@ async function run(name, test, seed = base(), options = {}) {
           /storage is unavailable/,
         );
         await page
-          .getByRole("button", { name: "Scan with camera", exact: true })
+          .getByRole("button", { name: "Scan cards", exact: true })
           .click();
         await page
           .getByRole("button", { name: "Start camera", exact: true })

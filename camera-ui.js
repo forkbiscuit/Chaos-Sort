@@ -10,7 +10,7 @@ function scanCamera() {
   screen.setAttribute("aria-labelledby", "scan-title");
   screen.tabIndex = -1;
   screen.innerHTML = `
-    <header class='scan-header'><h2 id='scan-title'>Scan cards</h2><span id='scan-count'></span><span class='scan-condition-chip' aria-label='Condition: Near Mint' title='All scanned cards are Near Mint'>NM</span><button id='scan-close' class='icon' aria-label='Close'>×</button></header>
+    <header class='scan-header'><h1 id='scan-title'>Scan cards</h1><span id='scan-count'></span><span class='scan-condition-chip' aria-label='Condition: Near Mint' title='All scanned cards are Near Mint'>NM</span><button id='scan-close' class='icon' aria-label='Close'>×</button></header>
     <div class='scan-topbar'><label class='scan-sr-only' for='scan-bag'>Bag</label><select id='scan-bag'><option value='new'>New bag · ${esc(locationName())}</option>${locations.map((item) => `<option value='${esc(item.id)}' ${item.id === active ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select></div>
     <div id='scan-preview' class='scan-preview'><video playsinline muted autoplay></video><div class='scan-guide' aria-hidden='true'></div><p id='scan-status' role='status'>Point at an upright card, then start.</p><div id='scan-notice' class='scan-notice' role='status' hidden></div>
     <div id='scan-last' class='scan-last' aria-live='polite' hidden></div>

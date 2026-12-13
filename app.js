@@ -92,16 +92,46 @@ function transact(update, renderAfter = true) {
   return result;
 }
 function modal(title, body) {
-  finishModal();
+  close();
   $("#modal-title").textContent = title;
   $("#modal-body").innerHTML = body;
   if (!$("#modal").open) $("#modal").showModal();
   $("#modal").scrollTop = 0;
 }
+let workflowTrigger = null;
+function workflow(title, body) {
+  close();
+  workflowTrigger = document.activeElement;
+  const screen = $("#workflow");
+  $("#modal-body").replaceChildren();
+  $("#workflow-title").textContent = title;
+  $("#workflow-body").innerHTML = body;
+  screen.hidden = false;
+  screen.open = true;
+  document.querySelectorAll("body > main, body > aside").forEach(el => el.hidden = true);
+  window.scrollTo(0, 0);
+  $("#workflow-close").focus();
+}
 function close() {
   finishModal();
   $("#modal").close();
+  const screen = $("#workflow");
+  if (screen.open) {
+    screen.open = false;
+    screen.hidden = true;
+    $("#workflow-body").replaceChildren();
+    document.querySelectorAll("body > main, body > aside").forEach(el => el.hidden = false);
+    const focusTarget = workflowTrigger?.isConnected ? workflowTrigger : $("#view h1");
+    if (focusTarget) {
+      if (focusTarget.tagName === "H1") focusTarget.tabIndex = -1;
+      focusTarget.focus({ preventScroll: true });
+    }
+  }
 }
+$("#workflow-close").onclick = close;
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && $("#workflow").open) close();
+});
 function finishModal() {
   const cleanup = modalCleanup;
   modalCleanup = null;
@@ -111,7 +141,7 @@ function onModalExit(cleanup) {
   modalCleanup = cleanup;
 }
 $("#modal").addEventListener("close", () => {
-  if (!$("#modal").open) finishModal();
+  if (!$("#modal").open && !$("#workflow").open) finishModal();
 });
 function options(selected = "") {
   return data.locations
@@ -148,7 +178,7 @@ function setView(v) {
   render();
 }
 function table(cards) {
-  return `<div class="table-wrap"><table><thead><tr><th>Card</th><th class="hide-mobile">Set / condition</th><th>Qty</th><th>Location</th><th></th></tr></thead><tbody>${cards.map((c) => `<tr><td><a href="https://scryfall.com/card/${encodeURIComponent(c.set.toLowerCase())}/${encodeURIComponent(c.number)}" target="_blank" rel="noopener noreferrer">${esc(c.name)}</a>${c.foil !== "normal" ? ` <span class="foil">✦</span>` : ""}<small>${esc(c.rarity)} ${c.foil !== "normal" ? "· " + esc(c.foil) : ""}</small></td><td class="hide-mobile">${esc(c.set.toUpperCase())} #${esc(c.number)}<small>${esc(c.condition.replaceAll("_", " "))}</small></td><td>${c.quantity}</td><td><button class="link badge" data-location="${esc(c.location.id)}">${esc(c.location.name)}</button></td><td><button class="icon" aria-label="Edit ${esc(c.name)}" data-edit="${esc(c.location.id)}" data-index="${c.location.cards.findIndex((x) => Core.key(x) === Core.key(c))}">⋯</button></td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr><th>Card</th><th class="hide-mobile">Set / condition</th><th>Qty</th><th>Location</th><th></th></tr></thead><tbody>${cards.map((c) => `<tr><td><a href="https://scryfall.com/card/${encodeURIComponent(c.set.toLowerCase())}/${encodeURIComponent(c.number)}" target="_blank" rel="noopener noreferrer">${esc(c.name)}</a>${c.foil !== "normal" ? ` <span class="foil" aria-label="Foil">Foil</span>` : ""}<small class="mobile-printing">${esc(c.set.toUpperCase())} #${esc(c.number)}</small></td><td class="hide-mobile">${esc(c.set.toUpperCase())} #${esc(c.number)}<small>${esc(c.condition.replaceAll("_", " "))}</small></td><td>${c.quantity}</td><td><button class="link" data-location="${esc(c.location.id)}">${esc(c.location.name)}</button></td><td><button class="icon" aria-label="Edit ${esc(c.name)}" data-edit="${esc(c.location.id)}" data-index="${c.location.cards.findIndex((x) => Core.key(x) === Core.key(c))}">⋯</button></td></tr>`).join("")}</tbody></table></div>`;
 }
 function collection() {
   const cards = all(),
@@ -163,7 +193,7 @@ function collection() {
       .sort((a, b) => a.name.localeCompare(b.name));
   const pages = Math.max(1, Math.ceil(filtered.length / 30));
   page = Math.min(page, pages);
-  return `<h1>Collection</h1><p>Know what you own. Find it in seconds.</p><div class="stats"><div class="stat"><span>Total cards</span><strong>${Core.total(cards).toLocaleString()}</strong></div><div class="stat"><span>Unique cards</span><strong>${new Set(cards.map((c) => c.name)).size.toLocaleString()}</strong></div><div class="stat"><span>Storage bags</span><strong>${data.locations.filter((l) => l.kind === "bag").length}</strong></div></div><div class="panel"><div class="heading"><h2>All cards</h2><div class="toolbar"><button data-action="camera">Scan with camera</button><button data-action="voice">Voice / search entry</button></div></div><div class="toolbar"><input id="search" class="search" placeholder="Search cards, sets or bags…" aria-label="Search collection" value="${esc(query)}"><select id="location-filter" aria-label="Filter by location"><option value="">All locations</option>${options(locationFilter)}</select></div>${filtered.length ? table(filtered.slice((page - 1) * 30, page * 30)) : `<div class="empty"><div class="art">▤</div><h2>${cards.length ? "No matching cards" : "Your collection starts here"}</h2><p>${cards.length ? "Try a different search or location." : "Scan a batch in ManaBox, export the CSV, then import it into your first bag."}</p>${cards.length ? "" : '<button class="primary" data-action="import">Import your first batch</button>'}</div>`}<div class="pager"><span class="muted">${filtered.length} entries · ${Core.total(filtered)} cards</span><div><button data-action="prev" ${page === 1 ? "disabled" : ""}>←</button> <span class="muted">${page}/${pages}</span> <button data-action="next" ${page === pages ? "disabled" : ""}>→</button></div></div></div>`;
+  return `<div class="page-heading"><div><h1>Collection</h1><p class="collection-summary">${Core.total(cards).toLocaleString()} cards · ${new Set(cards.map(c => c.name)).size.toLocaleString()} unique · ${data.locations.filter(l => l.kind === "bag").length} bags</p></div><div class="toolbar"><button class="primary" data-action="camera">Scan cards</button><button data-action="voice">Voice / search entry</button></div></div><div class="collection-filters toolbar"><input id="search" class="search" placeholder="Search cards, sets or bags" aria-label="Search collection" value="${esc(query)}"><select id="location-filter" aria-label="Filter by location"><option value="">All locations</option>${options(locationFilter)}</select></div>${filtered.length ? table(filtered.slice((page - 1) * 30, page * 30)) : `<div class="empty"><h2>${cards.length ? "No matching cards" : "No cards yet"}</h2><p>${cards.length ? "Try a different search or location." : "Scan cards into a bag, or import a ManaBox CSV."}</p></div>`}<div class="pager"><span class="muted">${filtered.length} entries · ${Core.total(filtered)} cards</span><div><button aria-label="Previous page" data-action="prev" ${page === 1 ? "disabled" : ""}>←</button> <span class="muted">${page} / ${pages}</span> <button aria-label="Next page" data-action="next" ${page === pages ? "disabled" : ""}>→</button></div></div>`;
 }
 function storage() {
   if (active) {
@@ -172,20 +202,20 @@ function storage() {
       active = null;
       return storage();
     }
-    return `<button class="link" data-action="back">← All locations</button><div class="heading"><div><h1>${esc(l.name)}</h1><p>${count(l)}${l.kind === "bag" ? ` of ${BAG_SIZE}` : ""} cards · ${l.kind === "bag" ? "Storage bag" : "Deck"}</p></div><button data-action="rename">Rename</button></div>${l.kind === "bag" ? `<progress value="${count(l)}" max="${Math.max(BAG_SIZE, count(l))}"></progress>` : ""}<div class="toolbar"><button class="primary" data-action="import">Import into ${esc(l.name)}</button><button data-action="camera">Scan with camera</button><button data-action="voice">Voice / search entry</button></div><div class="panel">${l.cards.length ? table(l.cards.map((c) => ({ ...c, location: l }))) : '<div class="empty"><h2>This location is empty</h2><p>Import or add cards to get started.</p></div>'}</div>`;
+    return `<button class="link" data-action="back">All locations</button><div class="heading"><div><h1>${esc(l.name)}</h1><p>${count(l)}${l.kind === "bag" ? ` of ${BAG_SIZE}` : ""} cards · ${l.kind === "bag" ? "Storage bag" : "Deck"}</p></div><button data-action="rename">Rename</button></div>${l.kind === "bag" ? `<progress value="${count(l)}" max="${Math.max(BAG_SIZE, count(l))}"></progress>` : ""}<div class="toolbar"><button class="primary" data-action="import">Import into ${esc(l.name)}</button><button data-action="camera">Scan cards</button><button data-action="voice">Voice / search entry</button></div><div class="panel">${l.cards.length ? table(l.cards.map((c) => ({ ...c, location: l }))) : '<div class="empty"><h2>This location is empty</h2><p>Import or add cards to get started.</p></div>'}</div>`;
   }
-  return `<div class="heading"><div><h1>Storage</h1><p>Every card has a home. No physical sorting required.</p></div><button class="primary" data-action="new">＋ New location</button></div>${[
+  return `<div class="heading"><div><h1>Storage</h1><p>Bags hold 30 sleeved cards.</p></div><button class="primary" data-action="new">New location</button></div>${[
     "bag",
     "deck",
   ]
     .map(
       (kind) =>
-        `<h2 style="margin:28px 0 14px">${kind === "bag" ? "Bags" : "Decks"}</h2><div class="grid">${
+        `<h2 class="storage-heading">${kind === "bag" ? "Bags" : "Decks"}</h2><div class="location-list">${
           data.locations
             .filter((l) => l.kind === kind)
             .map(
               (l) =>
-                `<button class="bag" data-location="${esc(l.id)}"><span class="badge">${kind === "bag" ? "BAG" : "DECK"}</span><strong>${esc(l.name)}</strong>${kind === "bag" ? `<progress value="${count(l)}" max="${Math.max(BAG_SIZE, count(l))}"></progress>` : ""}<span class="meta"><span>${count(l)}${kind === "bag" ? ` / ${BAG_SIZE}` : ""} cards</span><span>${kind === "bag" ? (count(l) >= BAG_SIZE ? "Full" : "Open") : "→"}</span></span></button>`,
+                `<button class="bag" data-location="${esc(l.id)}"><strong>${esc(l.name)}</strong><span class="meta">${count(l)}${kind === "bag" ? ` / ${BAG_SIZE}` : ""} cards</span>${kind === "bag" ? `<progress aria-label="${esc(l.name)} capacity" value="${count(l)}" max="${Math.max(BAG_SIZE, count(l))}"></progress><span class="location-state">${count(l) >= BAG_SIZE ? "Full" : `${BAG_SIZE - count(l)} spaces`}</span>` : ""}</button>`,
             )
             .join("") || `<p>No ${kind === "bag" ? "bags" : "decks"} yet.</p>`
         }</div>`,
@@ -218,21 +248,20 @@ function render() {
     (storageProblem
       ? `<p class="notice" role="alert">${esc(storageProblem)}</p>`
       : "") + fn();
-  $("#crumb").textContent = view.toUpperCase();
   $("[data-view][aria-current]")?.removeAttribute("aria-current");
   $(`[data-view="${view}"]`).setAttribute("aria-current", "page");
   $("#sync-label").textContent = session
     ? "Cloud account · manual sync"
-    : "Local workspace";
+    : storageProblem ? "Browser storage needs attention" : "Saved in this browser";
 }
 function importModal() {
   let pending = null,
     generation = 0;
-  modal(
+  workflow(
     "Import ManaBox CSV",
-    `<p>Import only cards that are physically in this batch. Proxies and decklists are skipped by default.</p><label for="file">ManaBox export</label><input id="file" type="file" accept=".csv,text/csv"><label><input id="lists" type="checkbox"> Include decklist rows (only genuine cards)</label><label for="target">Storage location</label><select id="target"><option value="new">New bag · ${esc(locationName())}</option>${options(active || "")}</select><div id="preview" class="notice">Select a CSV file to preview your batch.</div><label><input id="confirm" type="checkbox"> I have physically placed these cards in this location.</label><div class="actions"><button id="commit-import" class="primary" disabled>Import batch</button></div>`,
+    `<p>Import cards already placed together. Proxies and decklists are skipped.</p><label for="file">ManaBox export</label><input id="file" type="file" accept=".csv,text/csv"><label><input id="lists" type="checkbox"> Include decklist rows (only genuine cards)</label><label for="target">Storage location</label><select id="target"><option value="new">New bag · ${esc(locationName())}</option>${options(active || "")}</select><div id="preview" class="notice">Select a CSV file to preview your batch.</div><label><input id="confirm" type="checkbox"> I have physically placed these cards in this location.</label><div class="actions"><button id="commit-import" class="primary" disabled>Import batch</button></div>`,
   );
-  const dialog = $("#modal"),
+  const dialog = $("#workflow"),
     fileInput = $("#file"),
     targetInput = $("#target"),
     listsInput = $("#lists"),

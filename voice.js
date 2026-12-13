@@ -30,11 +30,11 @@ function voice() {
       return "";
     }
   };
-  modal(
-    "Voice sorting",
-    `<p>Read card names one at a time, pausing between cards. You can also paste or type a list. Nothing is added until you verify the batch.</p><label for="voice-target">Storage location</label><select id="voice-target"><option value="new">New bag · ${esc(locationName())}</option>${options(active || "")}</select><div id="capture-controls"><label for="card-name">Card names</label><textarea id="card-name" rows="3" placeholder="Sol Ring&#10;Arcane Signet&#10;1 Forest"></textarea><div class="toolbar"><button id="listen">🎙 Start listening</button><button id="queue-names">Add names</button></div></div><div id="voice-status" class="muted" role="status"></div><div id="voice-tally" class="notice">0 cards captured</div><div id="voice-entries" class="stack"></div><div class="actions"><button id="continue-capture" hidden>＋ Capture more</button><button id="review-voice" class="primary" disabled>Review batch →</button><label id="verification-label" hidden><input type="checkbox" id="verified"> I've checked these cards and printings against the physical batch.</label><button id="commit-voice" class="primary" hidden disabled>Confirm and add</button></div>`,
+  workflow(
+    "Voice / search entry",
+    `<p>Read names one at a time, or type a list. Review the cards and printings before adding them.</p><label for="voice-target">Storage location</label><select id="voice-target"><option value="new">New bag · ${esc(locationName())}</option>${options(active || "")}</select><div id="capture-controls"><label for="card-name">Card names</label><textarea id="card-name" rows="3" placeholder="Sol Ring&#10;Arcane Signet&#10;1 Forest"></textarea><div class="toolbar"><button id="listen">Start listening</button><button id="queue-names">Add names</button></div></div><div id="voice-status" class="muted" role="status"></div><div id="voice-tally" class="notice">0 cards captured</div><div id="voice-entries" class="stack"></div><div class="actions"><button id="continue-capture" hidden>Capture more</button><button id="review-voice" class="primary" disabled>Review batch</button><label id="verification-label" hidden><input type="checkbox" id="verified"> I've checked these cards and printings against the physical batch.</label><button id="commit-voice" class="primary" hidden disabled>Confirm and add</button></div>`,
   );
-  const dialog = $("#modal"),
+  const dialog = $("#workflow"),
     entryRoot = $("#voice-entries");
   dialog.classList.add("voice-dialog");
   onModalExit(() => {
@@ -51,7 +51,7 @@ function voice() {
     try {
       recognition?.stop();
     } catch {}
-    $("#listen").textContent = "🎙 Start listening";
+    $("#listen").textContent = "Start listening";
   }
   function selected(e) {
     return e.printings?.[e.selected || 0];
@@ -99,7 +99,7 @@ function voice() {
       .map((e, i) => {
         const c = selected(e),
           art = img(c);
-        return `<article class="voice-entry" data-voice-entry="${i}"><div class="voice-art">${art ? `<img src="${esc(art)}" alt="${esc(c.name)} card artwork" loading="lazy">` : "<span>✦</span>"}</div><div class="voice-fields"><div class="voice-row"><span class="badge">${String(i + 1).padStart(2, "0")}</span><strong>${esc(c?.name || e.name)}</strong><button class="icon" data-voice-remove="${i}" aria-label="Remove ${esc(e.name)}">×</button></div><small class="muted">Heard: ${esc(e.name)}</small>${c ? `<p class="voice-set">${esc(c.set_name)} · #${esc(c.collector_number)}</p>${review ? `<label>Printing<select data-voice-print="${i}">${e.printings.map((p, j) => `<option value="${j}" ${j === e.selected ? "selected" : ""}>${esc(p.set_name)} #${esc(p.collector_number)} (${esc(p.lang)})</option>`).join("")}</select></label><div class="voice-row"><label>Finish<select data-voice-finish="${i}">${c.finishes.map((f) => `<option ${f === e.finish ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label><label>Quantity<input data-voice-qty="${i}" type="number" min="1" value="${esc(e.quantityDraft ?? e.quantity)}"></label></div><label>Condition<select data-voice-condition="${i}">${conditions.map((x) => `<option value="${x}" ${x === e.condition ? "selected" : ""}>${esc(x.replaceAll("_", " "))}</option>`).join("")}</select></label>` : ""}` : `<p class="danger">${esc(e.error || "Finding card…")}</p><div class="toolbar"><input aria-label="Correct card name" data-voice-name="${i}" value="${esc(e.correction ?? e.name)}"><button data-voice-retry="${i}">Retry</button></div>`}</div></article>`;
+        return `<article class="voice-entry" data-voice-entry="${i}"><div class="voice-art">${art ? `<img src="${esc(art)}" alt="${esc(c.name)} card artwork" loading="lazy">` : "<span>No image</span>"}</div><div class="voice-fields"><div class="voice-row"><strong>${esc(c?.name || e.name)}</strong><button class="icon" data-voice-remove="${i}" aria-label="Remove ${esc(e.name)}">×</button></div>${c && c.name.toLowerCase() !== e.name.toLowerCase() ? `<small class="muted">From: ${esc(e.name)}</small>` : ""}${c ? `<p class="voice-set">${esc(c.set_name)} · #${esc(c.collector_number)}</p>${review ? `<label>Printing<select data-voice-print="${i}">${e.printings.map((p, j) => `<option value="${j}" ${j === e.selected ? "selected" : ""}>${esc(p.set_name)} #${esc(p.collector_number)} (${esc(p.lang)})</option>`).join("")}</select></label><div class="voice-row"><label>Finish<select data-voice-finish="${i}">${c.finishes.map((f) => `<option ${f === e.finish ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label><label>Quantity<input data-voice-qty="${i}" type="number" min="1" value="${esc(e.quantityDraft ?? e.quantity)}"></label></div><label>Condition<select data-voice-condition="${i}">${conditions.map((x) => `<option value="${x}" ${x === e.condition ? "selected" : ""}>${esc(x.replaceAll("_", " "))}</option>`).join("")}</select></label>` : ""}` : `<p class="danger">${esc(e.error || "Finding card…")}</p><div class="toolbar"><input aria-label="Correct card name" data-voice-name="${i}" value="${esc(e.correction ?? e.name)}"><button data-voice-retry="${i}">Retry</button></div>`}</div></article>`;
       })
       .join("");
     refresh();
@@ -245,7 +245,7 @@ function voice() {
       status("Microphone: " + e.error);
       if (!closed) {
         listening = false;
-        $("#listen").textContent = "🎙 Start listening";
+        $("#listen").textContent = "Start listening";
       }
     };
     recognition.onend = () => {
@@ -254,13 +254,13 @@ function voice() {
         recognition.start();
       } catch {
         listening = false;
-        $("#listen").textContent = "🎙 Start listening";
+        $("#listen").textContent = "Start listening";
       }
     };
     try {
       recognition.start();
       listening = true;
-      $("#listen").textContent = "■ Stop listening";
+      $("#listen").textContent = "Stop listening";
       status("Listening… pause between each card name.");
     } catch (e) {
       status(e.message);

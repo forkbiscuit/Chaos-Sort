@@ -2,6 +2,8 @@
 
 A lightweight, responsive Magic: The Gathering physical collection index. No build step or dependencies. Your real inventory is never bundled into the repository.
 
+The interface uses compact collection totals, a searchable card table and storage rows with bag capacity. Import and voice entry are dedicated pages; their pending work is cancelled when closed. The full-screen scanner keeps the camera prominent, with Near Mint as the default and Nonfoil/Foil controls. Colours and spacing use the shared stylesheet tokens.
+
 ## Run
 
 Serve the repository using `python3 -m http.server 8000` and visit `http://localhost:8000`. Deploy the same files as a static site (e.g. Vercel, framework preset **Other**). HTTPS is needed for microphone access and file fingerprints outside localhost.
@@ -18,7 +20,7 @@ Serve the repository using `python3 -m http.server 8000` and visit `http://local
 
 The camera opens as a dedicated full-screen view, with compact controls and an NM chip at the top. All camera scans use Near Mint condition. The finish toggle offers Nonfoil and Foil. Close or Escape returns to the collection and releases the camera. The preview fills its available area; recognition and removal tracking use the same visible camera crop.
 
-On a phone, open **Scan with camera**, choose a bag, select **Next card finish** and tap **Start camera**. Point at an upright card with all four corners visible, including while recognition loads. The scanner straightens the card, waits for two stable camera observations, then checks one OCR reading against Scryfall. An **Added** message, sound and supported vibration confirm that the card has been saved. Remove it completely from view, then present the next card, including duplicates. The empty view needs to be visible briefly (at least 120 ms across multiple observations); there is no multi-second cooldown.
+On a phone, open **Scan cards**, choose a bag, select **Next card finish** and tap **Start camera**. Point at an upright card with all four corners visible, including while recognition loads. The scanner straightens the card, waits for two stable camera observations, then checks one OCR reading against Scryfall. An **Added** message, sound and supported vibration confirm that the card has been saved. Remove it completely from view, then present the next card, including duplicates. The empty view needs to be visible briefly (at least 120 ms across multiple observations); there is no multi-second cooldown.
 
 Recognition runs in the browser and checks the printed name, set and collector number with Scryfall. Artwork is an optional thumbnail and cannot block a scan. An unclear printing offers **Choose printing**. Recognition details show the text and printing information read by the camera. Finish is captured at the start of each reading; changing the toggle affects the next reading. **Last card finish** corrects the last saved copy, and **Undo last scan** removes it. Camera sessions stop when a bag reaches 30 cards. Bags created under the old limit can still be opened and exported.
 

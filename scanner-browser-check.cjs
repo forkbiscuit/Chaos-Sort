@@ -252,7 +252,7 @@ const server = http.createServer((req, res) => {
     console.log("Loading scanner");
     if (process.env.REGRESSION_FLOW === "1") {
       await page.evaluate(() => window.regressionFrame("card", 0));
-      await page.getByRole("button", { name: "Scan with camera" }).click();
+      await page.getByRole("button", { name: "Scan cards" }).click();
       await page.getByRole("button", { name: "Start camera" }).click();
       const progress = setInterval(
         async () =>
@@ -527,7 +527,7 @@ const server = http.createServer((req, res) => {
     }, 1000);
     try {
       await page.evaluate(() => window.photoFrame("card", 1));
-      await page.getByRole("button", { name: "Scan with camera" }).click();
+      await page.getByRole("button", { name: "Scan cards" }).click();
       for (const viewport of [
         { width: 390, height: 844 },
         { width: 430, height: 932 },
@@ -837,7 +837,7 @@ const server = http.createServer((req, res) => {
       async function openOnVault() {
         await page.evaluate(() => window.photoFrame("card", 1));
         await page
-          .getByRole("button", { name: "Scan with camera" })
+          .getByRole("button", { name: "Scan cards" })
           .first()
           .click();
         await page.locator("#scan-bag").selectOption("new");
