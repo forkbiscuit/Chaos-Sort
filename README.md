@@ -32,20 +32,23 @@ See [APP_AUDIT.md](APP_AUDIT.md) for collection, import, backup, voice and cloud
 
 Sleeve reflections can break an otherwise clear border. The detector preserves clean outlines and recovers the outside of broken, concave outlines. OCR receives both the original title and a cleaned title strip, then re-reads the collector area or full card if a printing cannot be verified. A later successful reading takes precedence over an earlier bad footer. **Looking for a card** means the camera is running but an outline has not been found; it does not imply that the card was read.
 
-## Private cross-device sync (optional)
+## Automatic cloud sync
 
-The first draft uses local browser storage until you configure a Supabase project. To enable manual cloud sync:
+The private app is hosted at https://chaos-sort-robert.forkbiscuit.chatgpt.site and uses ChatGPT sign-in. Open the same address with the same account on phone and desktop. GitHub Pages remains the browser-local version.
 
-1. Create a Supabase project and run `supabase.sql` in its SQL editor. The table is protected by row-level security.
-2. Create your email/password user using Supabase Authentication. Disable public signups if this is a personal app.
-3. Populate `config.js` using the project URL and publishable (or legacy anon) key. Never use a service-role key. Deploy the site.
-4. In Settings, sign in and save to cloud from the first device. On another device, sign in and download the cloud collection before editing. Save whenever you finish sorting. Conflicting cloud versions are rejected; back up local changes before downloading.
+On the original GitHub Pages app, open Settings and select **Move this collection to cloud**. Keep that tab open, sign in on the new page, and confirm the transfer there. If the browser blocks the transfer window or drops its opener during sign-in, download **Backup JSON** on the old app and use **Restore backup** in the cloud app. No collection data is bundled into source or URLs.
 
-Sync is manual in this draft, not real-time; an expired session requires signing in again. Sign-in protects cloud records but does not encrypt the local browser cache. Use a private device.
+Changes save locally first and sync automatically after a short debounce. The app checks for updates every 12 seconds while visible, when reopened and on reconnect. Keep the page open until **All changes synced** before changing devices; closing a mobile browser can suspend pending requests. The scanner still needs network access for recognition assets and card metadata.
+
+If both devices edit the same starting collection, sync stops and Settings offers explicit version selection. Back up unsynced changes on both devices before choosing. This is collection-level conflict protection, not automatic merging. Cloud updates wait until scanning or entry has finished. Failed writes, invalid payloads and expired sessions preserve local data.
+
+The Worker API scopes each row to verified Sites identity. Writes require same-origin JSON and an atomic revision match. The D1 database is provisioned by `.openai/hosting.json`; ordered schema migrations are in `drizzle/`. `node scripts/build.mjs` embeds the static app and API in `dist/server/index.js` and copies migrations into the deployable archive. The preview uses a separate local SQLite database and simulated identity; preview data is ignored by Git.
+
+The optional legacy Supabase configuration in `config.js` and `supabase.sql` is retained for self-hosting. It is separate from the deployed automatic cloud service.
 
 ## Tests
 
-Run `node --test core.test.js camera.test.js scan-lookup.test.js`. The app starts empty; no personal CSV or card photos are committed.
+Run `npm test` (Node 22 or later). The app starts empty; no personal CSV or card photos are committed.
 
 After installing Playwright/WebKit as below, run `node app-browser-check.cjs` for the app workflows and injected storage/network failures. Cloud tests are mocked; they do not connect to a configured Supabase account.
 

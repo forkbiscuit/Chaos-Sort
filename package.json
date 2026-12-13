@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test core.test.js camera.test.js scan-lookup.test.js cloud.test.js worker.test.js",
+    "dev": "node scripts/dev.cjs"
+  }
+}

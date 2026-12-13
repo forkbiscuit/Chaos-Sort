@@ -1,2 +1,2 @@
-// Optional: configure a Supabase project using its public URL and publishable/anon key only.
-window.CHAOS_CONFIG = { supabaseUrl: '', supabaseKey: '' };
+// The private cloud deployment enables cloudSync server-side.
+window.CHAOS_CONFIG = { supabaseUrl: '', supabaseKey: '', cloudAppUrl: 'https://chaos-sort-robert.forkbiscuit.chatgpt.site' };

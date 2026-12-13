@@ -28,7 +28,9 @@ let data = { locations: [], imports: [] },
   storageBaseline = null,
   storageProblem = "",
   modalCleanup = null,
-  cloudBusy = false;
+  cloudBusy = false,
+  autoSync = null,
+  applyingCloud = false;
 try {
   storageBaseline = localStorage.getItem(STORAGE);
   if (storageBaseline !== null)
@@ -83,6 +85,7 @@ function commitCollection(next, renderAfter = true, repairing = false) {
   storageBaseline = serialized;
   storageProblem = "";
   if (renderAfter) render();
+  if (!applyingCloud) autoSync?.changed();
   return serialized;
 }
 function transact(update, renderAfter = true) {
@@ -226,7 +229,7 @@ function lookup() {
   return `<h1>Decklist lookup</h1><p>Paste a decklist to find the cards you already own.</p><div class="panel"><label for="decklist">Decklist</label><textarea id="decklist" rows="8" placeholder="1 Sol Ring&#10;1 Arcane Signet&#10;4 Forest">${esc(lookupText)}</textarea><div class="actions"><button class="primary" data-action="lookup">Find cards</button></div></div>${lookupResults.length ? `<div class="panel" style="margin-top:18px"><h2>Results</h2><p>${lookupResults.reduce((n, r) => n + Math.min(r.have, r.quantity), 0)} of ${lookupResults.reduce((n, r) => n + r.quantity, 0)} cards available in bags</p><div class="table-wrap"><table><thead><tr><th>Card</th><th>In storage / needed</th><th>Locations</th></tr></thead><tbody>${lookupResults.map((r) => `<tr><td>${esc(r.name)}</td><td class="${r.have < r.quantity ? "danger" : ""}">${r.have} / ${r.quantity}</td><td>${r.matches.map((c) => `<button class="link" data-location="${esc(c.location.id)}">${esc(c.location.name)} (${c.quantity})${c.location.kind === "deck" ? " · deck" : ""}</button>`).join("<br>") || "Not found"}</td></tr>`).join("")}</tbody></table></div></div>` : ""}`;
 }
 function settings() {
-  return `<h1>Settings</h1><p>Manage backups and cross-device sync.</p><div class="panel settings-panel"><h2>Collection data</h2><p>Download your card locations as CSV or keep a complete JSON backup.</p><div class="toolbar"><button data-action="export">Export CSV</button><button data-action="backup">Backup JSON</button><button data-action="restore">Restore backup</button></div></div><div class="panel settings-panel"><h2>Cloud sync</h2><p>${cloud ? (session ? "Signed in. Pull the latest collection before sorting on another device." : "Sign in to your configured Supabase project.") : "Not configured yet. The app saves to this browser. See the repository setup guide for private cross-device sync."}</p>${cloud ? (session ? '<div class="toolbar"><button data-action="pull">Download cloud collection</button><button data-action="push">Save to cloud</button><button data-action="logout">Sign out</button></div>' : '<label for="email">Email</label><input id="email" type="email"><label for="password">Password</label><input id="password" type="password"><div class="actions"><button data-action="login">Sign in</button></div>') : ""}</div>`;
+  return `<h1>Settings</h1><p>Manage backups and cross-device sync.</p><div class="panel settings-panel"><h2>Collection data</h2><p>Download your card locations as CSV or keep a complete JSON backup.</p><div class="toolbar"><button data-action="export">Export CSV</button><button data-action="backup">Backup JSON</button><button data-action="restore">Restore backup</button></div></div><div class="panel settings-panel" id="cloud-settings">${config.cloudSync ? cloudSettings() : `<h2>Cloud sync</h2><p>${cloud ? (session ? "Signed in. Pull the latest collection before sorting on another device." : "Sign in to your configured Supabase project.") : (config.cloudAppUrl ? "Use the private cloud version to sync across devices." : "Not configured yet. The app saves to this browser.")}</p>${cloud ? (session ? '<div class="toolbar"><button data-action="pull">Download cloud collection</button><button data-action="push">Save to cloud</button><button data-action="logout">Sign out</button></div>' : '<label for="email">Email</label><input id="email" type="email"><label for="password">Password</label><input id="password" type="password"><div class="actions"><button data-action="login">Sign in</button></div>') : ""}${config.cloudAppUrl ? `<div class="toolbar"><button data-action="transfer-cloud">Move this collection to cloud</button><a class="button-link" href="${esc(config.cloudAppUrl)}" target="_blank" rel="noopener">Open cloud version</a></div>` : ""}`}</div>`;
 }
 function render() {
   if (locationFilter && !byId(locationFilter)) locationFilter = "";
@@ -250,7 +253,8 @@ function render() {
       : "") + fn();
   $("[data-view][aria-current]")?.removeAttribute("aria-current");
   $(`[data-view="${view}"]`).setAttribute("aria-current", "page");
-  $("#sync-label").textContent = session
+  if (config.cloudSync) updateCloudStatus();
+  else $("#sync-label").textContent = session
     ? "Cloud account · manual sync"
     : storageProblem ? "Browser storage needs attention" : "Saved in this browser";
 }
@@ -621,7 +625,9 @@ async function cloudAction(action) {
   } catch (e) {
     toast(e.message);
   } finally {
-    cloudBusy = false;
+    cloudBusy = false,
+  autoSync = null,
+  applyingCloud = false;
   }
 }
 $("#import-open").onclick = importModal;
@@ -640,6 +646,17 @@ document.addEventListener("click", (e) => {
     const a = b.dataset.action;
     if (!a) return;
     switch (a) {
+      case "sync-now": return autoSync?.sync();
+      case "cloud-download":
+        if (confirm("Replace this device’s collection with the cloud version? A local backup will download first.")) {
+          downloadBackup();
+          return autoSync?.sync("download");
+        }
+        return;
+      case "cloud-upload":
+        if (confirm("Replace the cloud collection with this device’s version? Other devices will receive it. Keep a backup of any unsynced cards on those devices first.")) return autoSync?.sync("upload");
+        return;
+      case "transfer-cloud": return transferToCloud();
       case "import":
         return importModal();
       case "camera":
@@ -710,3 +727,102 @@ document.addEventListener("change", (e) => {
   }
 });
 render();
+
+function cloudSettings() {
+  const state = autoSync?.getState() || { status: "loading", message: "Connecting…" };
+  return `<h2>Cloud sync</h2><p role="status">${esc(state.message)}</p><p>Changes save automatically. Keep this page open until it says “All changes synced” before switching devices.</p><div class="toolbar"><button data-action="sync-now">Sync now</button>${state.status === "auth" ? '<a class="button-link" href="/signin-with-chatgpt?return_to=/" target="_top">Sign in</a>' : ""}</div>${(state.status === "conflict" || storageProblem) ? '<p class="notice" role="alert">Download a backup before choosing a version. Your local saved data remains available.</p><div class="toolbar"><button data-action="backup">Back up this device</button><button data-action="cloud-download">Use cloud version</button><button data-action="cloud-upload">Use this device’s version</button></div>' : ""}`;
+}
+function updateCloudStatus() {
+  const state = autoSync?.getState() || { status: "loading", message: "Connecting…" };
+  $("#sync-label").textContent = state.status === "synced" ? "All changes synced" : state.status === "conflict" ? "Sync needs attention" : state.status === "offline" ? "Saved on this device · offline" : state.status === "pending" ? "Sync pending" : state.message;
+  const banner = $("#cloud-banner");
+  if (banner) {
+    banner.hidden = !["conflict", "offline", "auth"].includes(state.status);
+    banner.textContent = state.message;
+  }
+  if (view === "settings" && $("#cloud-settings")) $("#cloud-settings").innerHTML = cloudSettings();
+}
+async function nativeCloudRequest(method = "GET", body) {
+  const response = await fetch("/api/collection", {
+    method, credentials: "same-origin", cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(15000),
+  });
+  let result;
+  try { result = await response.json(); } catch { throw Error("Sign in again or retry sync. Cards remain saved on this device."); }
+  if (!response.ok) throw Object.assign(Error(result.error || "Could not sync. Retry when connected."), { status: response.status });
+  return result;
+}
+if (config.cloudSync) {
+  autoSync = CloudSync.create({
+    getLocal: () => {
+      if (storageProblem) throw Error(storageProblem);
+      if (localStorage.getItem(STORAGE) !== storageBaseline) throw Error("Another tab changed this collection. Reload this page before syncing.");
+      return data;
+    },
+    validate: Core.validateCollection,
+    readMeta: () => {
+      try {
+        const meta = JSON.parse(localStorage.getItem(STORAGE + "-cloud"));
+        if (meta && typeof meta.account === "string" && typeof meta.base === "string" && (meta.revision === null || typeof meta.revision === "string")) return meta;
+      } catch {}
+      return null;
+    },
+    writeMeta: meta => localStorage.setItem(STORAGE + "-cloud", JSON.stringify(meta)),
+    getRemote: () => nativeCloudRequest(),
+    putRemote: (payload, revision) => nativeCloudRequest("PUT", { payload, revision }),
+    canApply: () => !$("#scan-screen") && !$("#workflow").open && !$("#modal").open,
+    applyRemote: payload => {
+      applyingCloud = true;
+      try { commitCollection(payload, true, true); } finally { applyingCloud = false; }
+    },
+    onState: updateCloudStatus,
+  });
+  autoSync.sync();
+  setInterval(() => { if (!document.hidden) autoSync.sync(); }, 12000);
+  window.addEventListener("online", () => autoSync.sync());
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) autoSync.sync(); });
+  window.addEventListener("beforeunload", event => {
+    if (autoSync.getState().status !== "synced") { event.preventDefault(); event.returnValue = ""; }
+  });
+}
+function transferToCloud() {
+  if (storageProblem) return toast(storageProblem);
+  const origin = new URL(config.cloudAppUrl).origin;
+  const popup = window.open(origin + "/?transfer=1", "chaos-cloud");
+  if (!popup) return toast("Allow the new tab to open, then try again.");
+  const receive = event => {
+    if (event.origin !== origin || event.source !== popup || event.data?.type !== "chaos-ready") return;
+    popup.postMessage({ type: "chaos-import", payload: data }, origin);
+  };
+  window.addEventListener("message", receive);
+  setTimeout(() => window.removeEventListener("message", receive), 10 * 60 * 1000);
+  toast("Sign in on the cloud page, then confirm the transfer there.");
+}
+if (config.cloudSync && new URLSearchParams(location.search).has("transfer") && window.opener) {
+  const source = "https://forkbiscuit.github.io";
+  const handshake = setInterval(() => window.opener?.postMessage({ type: "chaos-ready" }, source), 1000);
+  const receive = event => {
+    if (event.origin !== source || event.source !== window.opener || event.data?.type !== "chaos-import") return;
+    try {
+      const incoming = Core.validateCollection(event.data.payload);
+      clearInterval(handshake);
+      window.removeEventListener("message", receive);
+      workflow("Move collection to cloud", `<p>${Core.total(incoming.locations.flatMap(l => l.cards))} cards in ${incoming.locations.length} locations are ready to transfer.</p><p>This replaces the collection on this device. A backup downloads before replacing any existing cards.</p><div class="actions"><button id="confirm-transfer" class="primary">Import and sync</button></div>`);
+      $("#confirm-transfer").onclick = async () => {
+        try {
+          if (data.locations.length) downloadBackup();
+          commitCollection(incoming);
+          close();
+          setView("settings");
+          await autoSync.sync();
+          toast("Collection imported. Check the sync status before switching devices.");
+          history.replaceState(null, "", "/");
+        } catch (error) { toast(error.message); }
+      };
+    } catch (error) { toast(error.message); }
+  };
+  window.addEventListener("message", receive);
+  setTimeout(() => { clearInterval(handshake); window.removeEventListener("message", receive); }, 10 * 60 * 1000);
+}
